@@ -9,7 +9,7 @@ import java.net.URLEncoder
 /**
  * Fantastic – music.1412520.xyz
  *
- * An Apple Music catalogue proxy backed by a wrapper-lite server for DRM decryption.
+ * An Apple Music catalogue proxy backed by a wrapper-lite server.
  *
  * API map (all GET, proxied through the Fantastic host):
  *   /amp/v1/catalog/{sf}/search             term types limit l platform  -> search results
@@ -17,15 +17,10 @@ import java.net.URLEncoder
  *   /amp/v1/catalog/{sf}/albums/{id}         include=tracks              -> album with tracks
  *   /amp/v1/catalog/{sf}/charts              types genre limit           -> chart songs
  *   /parse/song/{id}                                                     -> {data:{masterUrl}}
- *   /key?adamId={id}&uri={skd_uri}                                       -> raw decryption key
  *
- * Stream strategy:
- *   1. /parse/song → master m3u8
- *   2. pick ALAC (or AAC) variant from the master
- *   3. fetch variant m3u8, rewrite its SAMPLE-AES KEY tags to AES-128 pointing at /key
- *   4. hand the rewritten m3u8 to ExoPlayer as a data: URI → ExoPlayer decrypts natively
- *
- *   Fallback: extendedAssetUrls.lightweightPlus gives a direct AAC with no DRM at all.
+ * Stream strategy (priority order):
+ *   1. Master HLS m3u8 → ExoPlayer handles natively (ALAC/AAC variants, may need device DRM)
+ *   2. Preview URL → DRM-free AAC direct link (always works, song preview)
  */
 object FantasticApi {
 
@@ -161,100 +156,35 @@ object FantasticApi {
     // ─── streams ───────────────────────────────────────────────────────
 
     /**
-     * ALAC lossless: parse → master m3u8 → pick ALAC variant → rewrite keys → data: URI.
+     * Master HLS m3u8 URL for the song – contains ALAC, AAC 256, Atmos variants.
+     * ExoPlayer selects the best variant it can play based on device capabilities.
      */
-    suspend fun alacStream(songId: String): String? = rewrittenStream(songId, "alac")
-
-    /**
-     * AAC 256 kbps via HLS: same flow, AAC variant.
-     */
-    suspend fun aacStream(songId: String): String? = rewrittenStream(songId, "mp4a")
-
-    /**
-     * Direct AAC – no DRM at all – from extendedAssetUrls.
-     */
-    suspend fun directStream(songId: String): String? {
-        val url = "$API/$SF/songs/$songId?extend=extendedAssetUrls&l=$L"
+    suspend fun hlsStream(songId: String): String? {
         return try {
-            val a = JSONObject(app.get(url).text)
-                .optJSONArray("data").objs().firstOrNull()
-                ?.optJSONObject("attributes")
-                ?.optJSONObject("extendedAssetUrls") ?: return null
-            a.optString("lightweightPlus").ifBlank { null }
-                ?: a.optString("lightweight").ifBlank { null }
+            val parseResp = app.get("$BASE_URL/parse/song/$songId").text
+            JSONObject(parseResp).optJSONObject("data")
+                ?.optString("masterUrl")?.ifBlank { null }
         } catch (e: Throwable) {
-            Log.d(TAG, "directStream: ${e.message}")
+            Log.d(TAG, "hlsStream: ${e.message}")
             null
         }
     }
 
-    // ─── m3u8 rewriting ────────────────────────────────────────────────
-
-    private suspend fun rewrittenStream(songId: String, codecTag: String): String? {
-        try {
-            // 1. master url
-            val parseResp = app.get("$BASE_URL/parse/song/$songId").text
-            val masterUrl = JSONObject(parseResp).optJSONObject("data")
-                ?.optString("masterUrl")?.ifBlank { null } ?: return null
-
-            // 2. find variant file name that contains the codec tag
-            val masterText = app.get(masterUrl).text
-            val masterLines = masterText.lines()
-            var variantFile: String? = null
-            for (i in masterLines.indices) {
-                if (masterLines[i].startsWith("#EXT-X-STREAM-INF") &&
-                    masterLines[i].contains(codecTag, ignoreCase = true)
-                ) {
-                    for (j in (i + 1) until masterLines.size) {
-                        val next = masterLines[j].trim()
-                        if (next.isNotEmpty() && !next.startsWith("#")) {
-                            variantFile = next; break
-                        }
-                    }
-                    break
-                }
-            }
-            if (variantFile == null) return null
-            val base = masterUrl.substringBeforeLast("/") + "/"
-
-            // 3. fetch variant and rewrite
-            val variantText = app.get(base + variantFile).text
-            val rewritten = rewriteKeys(variantText, songId)
-            val resolved = resolveUrls(rewritten, base)
-
-            // 4. data: URI for ExoPlayer
-            return "data:application/vnd.apple.mpegurl;charset=utf-8,${enc(resolved)}"
+    /**
+     * Preview URL – DRM-free AAC direct link.  Always works, Apple serves it publicly.
+     */
+    suspend fun previewStream(songId: String): String? {
+        val url = "$API/$SF/songs/$songId?l=$L"
+        return try {
+            val attrs = JSONObject(app.get(url).text)
+                .optJSONArray("data").objs().firstOrNull()
+                ?.optJSONObject("attributes") ?: return null
+            val previews = attrs.optJSONArray("previews")
+            previews?.objs()?.firstOrNull()
+                ?.optString("url")?.ifBlank { null }
         } catch (e: Throwable) {
-            Log.d(TAG, "rewrittenStream($codecTag): ${e.message}")
-            return null
+            Log.d(TAG, "previewStream: ${e.message}")
+            null
         }
     }
-
-    /**
-     * Turn every SAMPLE-AES KEY tag into an AES-128 tag whose URI hits the wrapper's /key endpoint.
-     * The dummy init key (skd://…/P000000000/…) is dropped entirely.
-     */
-    private fun rewriteKeys(m3u8: String, songId: String): String =
-        m3u8.lines().joinToString("\n") { line ->
-            if (!line.startsWith("#EXT-X-KEY:")) return@joinToString line
-            val uri = Regex("""URI="(skd://[^"]+)"""").find(line)?.groupValues?.get(1)
-                ?: return@joinToString line
-            if (uri.contains("P000000000")) "" // skip dummy key
-            else "#EXT-X-KEY:METHOD=AES-128,URI=\"$BASE_URL/key?adamId=$songId&uri=${enc(uri)}\""
-        }.replace(Regex("\n{2,}"), "\n")
-
-    /** Make relative segment and map URIs absolute. */
-    private fun resolveUrls(m3u8: String, base: String): String =
-        m3u8.lines().joinToString("\n") { line ->
-            when {
-                line.startsWith("#EXT-X-MAP:") ->
-                    line.replace(Regex("""URI="([^"]+)"""")) {
-                        val u = it.groupValues[1]
-                        if (u.startsWith("http")) it.value else "URI=\"$base$u\""
-                    }
-                line.isNotEmpty() && !line.startsWith("#") && !line.startsWith("http") ->
-                    "$base$line"
-                else -> line
-            }
-        }
 }

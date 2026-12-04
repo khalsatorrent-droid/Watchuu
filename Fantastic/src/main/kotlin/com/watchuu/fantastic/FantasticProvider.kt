@@ -2,8 +2,6 @@ package com.watchuu.fantastic
 
 import com.lagradost.api.Log
 import com.lagradost.cloudstream3.*
-import com.lagradost.cloudstream3.utils.AppUtils.parseJson
-import com.lagradost.cloudstream3.utils.AppUtils.toJson
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
@@ -195,47 +193,33 @@ class FantasticProvider : MainAPI() {
 
         var emitted = false
 
-        // 1. ALAC lossless via rewritten HLS
+        // 1. HLS master m3u8 – contains ALAC lossless + AAC 256 + Atmos variants
+        //    ExoPlayer picks the best it can handle on this device
         try {
-            FantasticApi.alacStream(songId)?.let { url ->
+            FantasticApi.hlsStream(songId)?.let { url ->
                 callback.invoke(
-                    newExtractorLink(name, "ALAC Lossless (24-bit)", url, ExtractorLinkType.M3U8) {
+                    newExtractorLink(name, "HLS (ALAC/AAC)", url, ExtractorLinkType.M3U8) {
                         this.quality = Qualities.Unknown.value
                     }
                 )
                 emitted = true
             }
         } catch (e: Throwable) {
-            Log.d(TAG, "alac: ${e.message}")
+            Log.d(TAG, "hls: ${e.message}")
         }
 
-        // 2. AAC 256 kbps via rewritten HLS
+        // 2. Preview – DRM-free AAC, always works
         try {
-            FantasticApi.aacStream(songId)?.let { url ->
+            FantasticApi.previewStream(songId)?.let { url ->
                 callback.invoke(
-                    newExtractorLink(name, "AAC 256 kbps", url, ExtractorLinkType.M3U8) {
+                    newExtractorLink(name, "Preview (AAC)", url, ExtractorLinkType.VIDEO) {
                         this.quality = Qualities.Unknown.value
                     }
                 )
                 emitted = true
             }
         } catch (e: Throwable) {
-            Log.d(TAG, "aac: ${e.message}")
-        }
-
-        // 3. Direct AAC (no DRM) as final fallback
-        try {
-            FantasticApi.directStream(songId)?.let { url ->
-                callback.invoke(
-                    newExtractorLink(name, "AAC Direct", url, ExtractorLinkType.VIDEO) {
-                        this.referer = "$mainUrl/"
-                        this.quality = Qualities.Unknown.value
-                    }
-                )
-                emitted = true
-            }
-        } catch (e: Throwable) {
-            Log.d(TAG, "direct: ${e.message}")
+            Log.d(TAG, "preview: ${e.message}")
         }
 
         return emitted

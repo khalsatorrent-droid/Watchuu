@@ -367,24 +367,46 @@ object Zarz {
     }
 
     private val verifyLock = Any()
+    private val inflight = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<Session?>>()
 
     /**
-     * The gateway wants verification: try to finish it in a hidden WebView before involving the
-     * user. One attempt at a time; a caller that waited re-checks for a session the first one made.
+     * The gateway wants verification: clear it in a hidden WebView, no user involved.
+     *
+     * One attempt per app version runs in the background and every caller shares it. Playback and
+     * the settings button wait for the whole attempt; browsing waits only a few seconds, so the home
+     * page never hangs. The attempt keeps going after a browse caller stops waiting, and stores the
+     * session when it lands, so the next request already has one.
      */
     private fun silentVerify(appVersion: String, authUrl: String): Session? {
-        if (!SilentVerify.allowed) return load(appVersion)?.takeIf { it.usable }
-        return silentVerifyLocked(appVersion, authUrl)
-    }
-
-    private fun silentVerifyLocked(appVersion: String, authUrl: String): Session? = synchronized(verifyLock) {
-        load(appVersion)?.takeIf { it.usable }?.let { return@synchronized it }
-        if (authUrl.isBlank()) return@synchronized null
-        if (!SilentVerify.allowed) return@synchronized null
-        val grant = SilentVerify.solve(authUrl) ?: return@synchronized null
-        runCatching { exchange(appVersion, grant) }
-            .onFailure { Diag.log("zarz", "silent exchange failed: ${it.message}") }
-            .getOrNull()
+        load(appVersion)?.takeIf { it.usable }?.let { return it }
+        if (authUrl.isBlank()) return null
+        val future = synchronized(verifyLock) {
+            inflight[appVersion] ?: java.util.concurrent.CompletableFuture<Session?>().also { f ->
+                inflight[appVersion] = f
+                Thread {
+                    var session: Session? = null
+                    try {
+                        val grant = SilentVerify.solve(authUrl)
+                        if (grant != null) {
+                            session = runCatching { exchange(appVersion, grant) }
+                                .onFailure { Diag.log("zarz", "silent exchange failed: ${it.message}") }
+                                .getOrNull()
+                        }
+                    } catch (t: Throwable) {
+                        Diag.log("zarz", "silent verify crashed: ${t.message}")
+                    } finally {
+                        synchronized(verifyLock) { inflight.remove(appVersion) }
+                        f.complete(session)
+                    }
+                }.start()
+            }
+        }
+        val waitMs = if (SilentVerify.allowed) 45_000L else 8_000L
+        return try {
+            future.get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (t: Throwable) {
+            null
+        }
     }
 
     // ---------------------------------------------------------------- signed requests

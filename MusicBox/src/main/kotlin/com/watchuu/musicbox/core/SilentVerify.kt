@@ -51,9 +51,9 @@ object SilentVerify {
     private enum class Probe { NONE, AUTO, CLICK, BLOCKED }
 
     /**
-     * The background check can take up to ~30s, so it only runs while a caller that is willing to
-     * wait (playback, the settings Authorize button) has switched it on. Browsing and home rows
-     * must never sit behind it: they fail fast and the user authorizes from settings or on play.
+     * Callers that are willing to wait out the whole background check (playback, the settings
+     * Authorize button) switch this on. Everyone else - home rows, search - only waits a few seconds
+     * for it, see Zarz.silentVerify, so browsing never hangs behind it.
      */
     private val allowers = java.util.concurrent.atomic.AtomicInteger(0)
     fun enter() { allowers.incrementAndGet() }

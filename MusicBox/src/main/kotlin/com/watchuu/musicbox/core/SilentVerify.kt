@@ -50,6 +50,16 @@ object SilentVerify {
 
     private enum class Probe { NONE, AUTO, CLICK, BLOCKED }
 
+    /**
+     * The background check can take up to ~30s, so it only runs while a caller that is willing to
+     * wait (playback, the settings Authorize button) has switched it on. Browsing and home rows
+     * must never sit behind it: they fail fast and the user authorizes from settings or on play.
+     */
+    private val allowers = java.util.concurrent.atomic.AtomicInteger(0)
+    fun enter() { allowers.incrementAndGet() }
+    fun exit() { allowers.updateAndGet { if (it > 0) it - 1 else 0 } }
+    val allowed: Boolean get() = allowers.get() > 0
+
     @Volatile private var lastFailAt = 0L
     @Volatile private var lastDialogAt = 0L
     private val main = Handler(Looper.getMainLooper())

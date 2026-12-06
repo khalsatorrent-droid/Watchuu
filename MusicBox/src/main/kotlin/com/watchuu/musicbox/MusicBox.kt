@@ -37,7 +37,7 @@ class MusicBoxPlugin : Plugin() {
         Creds.init(context)
         com.watchuu.musicbox.core.LocalStream.spoolDir = context.cacheDir
         com.watchuu.musicbox.core.LocalStream.log = { Diag.log("stream", it) }
-        Diag.log("plugin", "load, version 80")
+        Diag.log("plugin", "load, version 81")
         registerMainAPI(MusicBoxProvider())
         openSettings = { ctx -> SettingsScreen.show(ctx) }
     }
@@ -304,7 +304,7 @@ class MusicBoxProvider : MainAPI() {
 
         val tried = HashSet<String>()
         for (provider in order) {
-            suspend fun attempt(): List<Stream> =
+            suspend fun attemptInner(): List<Stream> =
                 if (provider.id == track.provider) {
                     provider.streams(track, quality())
                 } else {
@@ -319,6 +319,14 @@ class MusicBoxProvider : MainAPI() {
                     }
                 }
 
+            suspend fun attempt(): List<Stream> {
+                com.watchuu.musicbox.core.SilentVerify.enter()
+                try {
+                    return attemptInner()
+                } finally {
+                    com.watchuu.musicbox.core.SilentVerify.exit()
+                }
+            }
             val streams: List<Stream> = try {
                 attempt()
             } catch (e: com.watchuu.musicbox.core.Zarz.VerificationRequired) {

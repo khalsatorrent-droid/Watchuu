@@ -372,9 +372,15 @@ object Zarz {
      * The gateway wants verification: try to finish it in a hidden WebView before involving the
      * user. One attempt at a time; a caller that waited re-checks for a session the first one made.
      */
-    private fun silentVerify(appVersion: String, authUrl: String): Session? = synchronized(verifyLock) {
+    private fun silentVerify(appVersion: String, authUrl: String): Session? {
+        if (!SilentVerify.allowed) return load(appVersion)?.takeIf { it.usable }
+        return silentVerifyLocked(appVersion, authUrl)
+    }
+
+    private fun silentVerifyLocked(appVersion: String, authUrl: String): Session? = synchronized(verifyLock) {
         load(appVersion)?.takeIf { it.usable }?.let { return@synchronized it }
         if (authUrl.isBlank()) return@synchronized null
+        if (!SilentVerify.allowed) return@synchronized null
         val grant = SilentVerify.solve(authUrl) ?: return@synchronized null
         runCatching { exchange(appVersion, grant) }
             .onFailure { Diag.log("zarz", "silent exchange failed: ${it.message}") }

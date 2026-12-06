@@ -458,7 +458,8 @@ object SettingsScreen {
     private fun authorizeSession(context: Context, label: String, appVersion: String, done: () -> Unit) {
         Toast.makeText(context, "$label: contacting gateway…", Toast.LENGTH_SHORT).show()
         Thread {
-            val outcome = runCatching { Zarz.ensure(appVersion) }
+            com.watchuu.musicbox.core.SilentVerify.enter()
+            val outcome = try { runCatching { Zarz.ensure(appVersion) } } finally { com.watchuu.musicbox.core.SilentVerify.exit() }
             main.post {
                 val error = outcome.exceptionOrNull()
                 when {

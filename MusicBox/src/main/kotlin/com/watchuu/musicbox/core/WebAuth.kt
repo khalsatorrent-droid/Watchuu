@@ -48,7 +48,7 @@ object WebAuth {
         return tv.data
     }
 
-    private fun newWebView(context: Context): WebView {
+    internal fun newWebView(context: Context): WebView {
         val web = WebView(context)
         @SuppressLint("SetJavaScriptEnabled")
         web.settings.apply {

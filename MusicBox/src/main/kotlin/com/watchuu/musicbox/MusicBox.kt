@@ -37,7 +37,7 @@ class MusicBoxPlugin : Plugin() {
         Creds.init(context)
         com.watchuu.musicbox.core.LocalStream.spoolDir = context.cacheDir
         com.watchuu.musicbox.core.LocalStream.log = { Diag.log("stream", it) }
-        Diag.log("plugin", "load, version 79")
+        Diag.log("plugin", "load, version 80")
         registerMainAPI(MusicBoxProvider())
         openSettings = { ctx -> SettingsScreen.show(ctx) }
     }
@@ -304,7 +304,7 @@ class MusicBoxProvider : MainAPI() {
 
         val tried = HashSet<String>()
         for (provider in order) {
-            val streams: List<Stream> = try {
+            suspend fun attempt(): List<Stream> =
                 if (provider.id == track.provider) {
                     provider.streams(track, quality())
                 } else {
@@ -318,9 +318,30 @@ class MusicBoxProvider : MainAPI() {
                         provider.streams(match, quality())
                     }
                 }
+
+            val streams: List<Stream> = try {
+                attempt()
             } catch (e: com.watchuu.musicbox.core.Zarz.VerificationRequired) {
-                Diag.log("links", "${provider.label} needs authorization - open MusicBox settings and authorize it")
-                emptyList()
+                // The hidden-WebView attempt inside Zarz already failed, so the page really needs
+                // the user. Show the verification once (throttled), then retry this provider.
+                Diag.log("links", "${provider.label} needs verification - background check failed, asking")
+                val grant = com.watchuu.musicbox.core.SilentVerify.askUser(e.authUrl)
+                val minted = if (grant != null && e.appVersion.isNotBlank()) {
+                    runCatching { com.watchuu.musicbox.core.Zarz.exchange(e.appVersion, grant) }
+                        .onFailure { Diag.log("links", "${provider.id} exchange failed: ${it.message}") }
+                        .getOrNull()
+                } else null
+                if (minted != null) {
+                    try {
+                        attempt()
+                    } catch (t: Throwable) {
+                        Diag.log("links", "${provider.id} streams failed after verification: ${t.message}")
+                        emptyList()
+                    }
+                } else {
+                    Diag.log("links", "${provider.label} not verified - open MusicBox settings and authorize it")
+                    emptyList()
+                }
             } catch (e: Throwable) {
                 Diag.log("links", "${provider.id} streams failed: ${e.message}")
                 emptyList()

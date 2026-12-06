@@ -47,7 +47,7 @@ object Zarz {
     const val TICKETS = "/tickets"
 
     /** Raised when the gateway wants the user to prove who they are before a session is minted. */
-    class VerificationRequired(val authUrl: String) :
+    class VerificationRequired(val authUrl: String, val appVersion: String = "") :
         Exception("ZARZ verification required: $authUrl")
 
     class SignedError(
@@ -362,7 +362,23 @@ object Zarz {
         }
         val (minted, authUrl) = bootstrap(appVersion)
         if (minted != null) return minted
-        throw VerificationRequired(authUrl ?: "")
+        silentVerify(appVersion, authUrl ?: "")?.let { return it }
+        throw VerificationRequired(authUrl ?: "", appVersion)
+    }
+
+    private val verifyLock = Any()
+
+    /**
+     * The gateway wants verification: try to finish it in a hidden WebView before involving the
+     * user. One attempt at a time; a caller that waited re-checks for a session the first one made.
+     */
+    private fun silentVerify(appVersion: String, authUrl: String): Session? = synchronized(verifyLock) {
+        load(appVersion)?.takeIf { it.usable }?.let { return@synchronized it }
+        if (authUrl.isBlank()) return@synchronized null
+        val grant = SilentVerify.solve(authUrl) ?: return@synchronized null
+        runCatching { exchange(appVersion, grant) }
+            .onFailure { Diag.log("zarz", "silent exchange failed: ${it.message}") }
+            .getOrNull()
     }
 
     // ---------------------------------------------------------------- signed requests
@@ -398,16 +414,19 @@ object Zarz {
             Diag.log("zarz", "session invalidated by gateway, re-bootstrapping $appVersion")
             clear(appVersion)
             val (minted, authUrl) = bootstrap(appVersion)
-            if (minted == null) throw VerificationRequired(authUrl ?: "")
+            if (minted == null && silentVerify(appVersion, authUrl ?: "") == null) {
+                throw VerificationRequired(authUrl ?: "", appVersion)
+            }
             return signedFetch(appVersion, method, path, body, extraHeaders, retryOnSession = false)
         }
         if (res.code == 428 && origin == "gateway" && code == "VERIFY_REQUIRED") {
             Diag.log("zarz", "gateway requires verification for $appVersion")
             val (minted, authUrl) = bootstrap(appVersion)
-            if (minted != null && retryOnSession) {
+            val ready = minted ?: silentVerify(appVersion, authUrl ?: "")
+            if (ready != null && retryOnSession) {
                 return signedFetch(appVersion, method, path, body, extraHeaders, retryOnSession = false)
             }
-            throw VerificationRequired(authUrl ?: "")
+            throw VerificationRequired(authUrl ?: "", appVersion)
         }
         if (res.code == 403 && origin == "gateway" && code == "REQUEST_AUTH_INVALID" && retryOnSession) {
             val latest = load(appVersion)

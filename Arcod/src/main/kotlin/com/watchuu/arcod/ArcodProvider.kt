@@ -112,7 +112,8 @@ class ArcodProvider : MainAPI() {
         val data = root.optJSONObject("data") ?: return emptyList<SearchResponse>() to false
         val out = ArrayList<SearchResponse>()
 
-        // "most popular" mixes albums and tracks, each wrapped in {type, content}
+        // The API returns albums at data.albums.items and optionally tracks at data.tracks.items.
+        // A "most_popular" block may also appear wrapping {type, content} entries — handle all three.
         val popular = data.optJSONObject("most_popular")
         popular?.optJSONArray("items").objs().forEach { entry ->
             val content = entry.optJSONObject("content") ?: entry
@@ -121,11 +122,13 @@ class ArcodProvider : MainAPI() {
                 "tracks" -> trackCard(content)?.let { out.add(it) }
             }
         }
-        // the dedicated album group, when the api sends one
         data.optJSONObject("albums")?.optJSONArray("items").objs().forEach { albumCard(it)?.let { c -> out.add(c) } }
         data.optJSONObject("tracks")?.optJSONArray("items").objs().forEach { trackCard(it)?.let { c -> out.add(c) } }
 
-        val total = popular?.optInt("total", 0) ?: 0
+        // total comes from whichever group has it
+        val total = data.optJSONObject("albums")?.optInt("total", 0)
+            ?: popular?.optInt("total", 0)
+            ?: 0
         val hasNext = total > 0 && offset + PAGE < total
         return out.distinctBy { it.url } to hasNext
     }

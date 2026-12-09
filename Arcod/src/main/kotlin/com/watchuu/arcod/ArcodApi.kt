@@ -123,7 +123,7 @@ object ArcodApi {
         }
         val url = "$SITE$path" + if (q.isNotEmpty()) "?$q" else ""
         return try {
-            val r = app.get(url, headers = headers(), timeout = 25L)
+            val r = app.get(url, headers = headers(), timeout = 25_000L)
             // an expired token answers 401: sign in again once and repeat the call
             if (r.code == 401 && retry && email.isNotBlank() && password.isNotBlank()) {
                 token = null

@@ -103,7 +103,9 @@ object ArcodSettings {
                     "/api/player/search",
                     mapOf("q" to "arijit", "limit" to "1", "offset" to "0")
                 )
-                val n = root?.optJSONObject("data")?.optJSONObject("most_popular")?.optJSONArray("items")?.length() ?: 0
+                val data = root?.optJSONObject("data")
+                val n = (data?.optJSONObject("albums")?.optJSONArray("items")?.length() ?: 0)
+                    .coerceAtLeast(data?.optJSONObject("most_popular")?.optJSONArray("items")?.length() ?: 0)
                 val msg = if (n > 0) "catalogue OK (${System.currentTimeMillis() - t0}ms)"
                 else "no answer - sign in first, then try again"
                 withContext(Dispatchers.Main) {

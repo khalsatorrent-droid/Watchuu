@@ -3,14 +3,20 @@ package com.watchuu.monochrome
 /**
  * Monochrome (monochrome.st) - music extension for Cloudstream.
  *
- * The site moved its catalog + playback to its own service, tracks.monochrome.st
- * (the old Tidal proxy at tidal-proxy.monochrome.tf / hot.monochrome.tf no longer answers):
+ * Re-mapped from the live site on 2026-12-09 (its own requests and its bundle, assets/index-*.js).
+ * The site now runs everything through search-api.monochrome.st:
  *
- *  - search    : GET /search?q=          -> {tracks, releases, artists, topResults}
- *                GET /search/releases?q=  -> {releases:[{releaseId,title,artistNames,artwork}]}
- *  - album     : GET /releases/{id}      -> {title, artists, artwork, tracks:[{trackId,title,duration,...}]}
- *  - artist    : GET /artists/{id}       -> {name, avatar, banner, topTracks, albums, releases, ...}
- *  - stream    : GET /track/{trackId}    -> the FLAC file itself (range requests supported)
+ *  - search    : GET /catalog/search/tracks|releases|artists?q=&limit=   (one type each)
+ *                GET /catalog/search?q=   is the combined search, but it took 4-19 s in testing,
+ *                which is why searches timed out; the three typed searches run side by side instead
+ *  - album     : GET /catalog/releases/{id}  -> {title, artists, artwork, tracks:[{trackId,...}]}
+ *  - artist    : GET /catalog/artists/{id}   -> {displayName, avatar, banner, topTracks, albums, ...}
+ *  - artwork   : GET /default/proxy/mi/{releaseId}-1A01.jpg
+ *  - playback  : signed. Every file now answers 401 without `?s=<session>` (the old
+ *                tracks.monochrome.st/track/{id} link included - that is what broke playback):
+ *                  GET /play/{trackId}?q=lossless&s=<session>  -> {source, url:"/default/track/{id}"}
+ *                  GET {url}?s=<session>                         -> the FLAC (range requests, 206)
+ *                The session comes from a Cloudflare Turnstile check - see [MonochromeSession].
  *
  * Home rows are built from release searches; "Editor's Picks" are the site's picks
  * (editors-picks.json) matched to tracks.monochrome.st releases.
@@ -38,7 +44,10 @@ class MonochromeProvider : MainAPI() {
     override val hasQuickSearch = false
     override val supportedTypes = setOf(TvType.Music, TvType.Others)
 
-    private val api = "https://tracks.monochrome.st"
+    private val api = "https://search-api.monochrome.st"
+    private val catalog = "$api/catalog"
+    /** the catalogue's previous host; still answers, kept as a fallback for album and artist pages */
+    private val oldApi = "https://tracks.monochrome.st"
 
     private val ua =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -52,11 +61,11 @@ class MonochromeProvider : MainAPI() {
 
     // ---------------------------------------------------------------- networking
 
-    private suspend fun getJson(url: String): JSONObject {
-        var r = app.get(url, headers = headers, timeout = 30L)
+    private suspend fun getJson(url: String, timeoutS: Long = 20L): JSONObject {
+        var r = app.get(url, headers = headers, timeout = timeoutS)
         if (r.code >= 500 || r.code == 429) { // the server sometimes answers 502 - try again once
             kotlinx.coroutines.delay(700L)
-            r = app.get(url, headers = headers, timeout = 30L)
+            r = app.get(url, headers = headers, timeout = timeoutS)
         }
         if (r.code !in 200..299) throw ErrorLoadingException("Monochrome: HTTP ${r.code} for ${url.substringAfter("://").take(60)}")
         return try {
@@ -94,7 +103,8 @@ class MonochromeProvider : MainAPI() {
     }
 
     private fun artwork(o: JSONObject, releaseId: String?): String? =
-        o.str("artwork", "cover", "avatar") ?: releaseId?.let { "$api/proxy/mi/$it-1A01.jpg" }
+        o.str("artwork", "cover", "avatar")?.takeIf { !it.endsWith("/default") }
+            ?: releaseId?.let { "$api/default/proxy/mi/$it-1A01.jpg" }
 
     private fun yearOf(o: JSONObject): Int? = o.str("releaseDate")?.take(4)?.toIntOrNull()
 
@@ -152,7 +162,7 @@ class MonochromeProvider : MainAPI() {
     }
 
     private suspend fun releaseSearch(query: String, limit: Int): List<SearchResponse> =
-        getJson("$api/search/releases?q=${q(query)}&limit=$limit")
+        getJson("$catalog/search/releases?q=${q(query)}&limit=$limit")
             .optJSONArray("releases").objects().mapNotNull { releaseCard(it) }
 
     /** The site's editor picks are Tidal albums - find the same album on tracks.monochrome.st. */
@@ -166,7 +176,7 @@ class MonochromeProvider : MainAPI() {
             try {
                 val title = p.str("title") ?: return@amap null
                 val artist = p.optJSONObject("artist")?.str("name") ?: ""
-                val hits = getJson("$api/search/releases?q=${q("$artist $title")}&limit=5")
+                val hits = getJson("$catalog/search/releases?q=${q("$artist $title")}&limit=5")
                     .optJSONArray("releases").objects()
                 val norm = { s: String -> s.lowercase().replace(Regex("[^a-z0-9]"), "") }
                 val best = hits.firstOrNull { norm(it.str("title") ?: "") == norm(title) }
@@ -184,17 +194,21 @@ class MonochromeProvider : MainAPI() {
 
     override suspend fun search(query: String): List<SearchResponse> {
         if (query.isBlank()) return emptyList()
-        val root = getJson("$api/search?q=${q(query)}")
-        val out = ArrayList<SearchResponse>()
-        root.optJSONArray("artists").objects().take(4).mapNotNullTo(out) { artistCard(it) }
-        root.optJSONArray("tracks").objects().mapNotNullTo(out) { trackCard(it) }
-        root.optJSONArray("releases").objects().mapNotNullTo(out) { releaseCard(it) }
-        // more tracks than the combined search gives
-        try {
-            getJson("$api/search/tracks?q=${q(query)}&limit=30").optJSONArray("tracks").objects()
-                .mapNotNull { trackCard(it) }.forEach { t -> if (out.none { it.url == t.url }) out.add(t) }
-        } catch (_: Throwable) {
+        // the three typed searches side by side (about 1-2 s each) instead of the combined one
+        val (tracks, releases, artists) = listOf("tracks", "releases", "artists").amap { kind ->
+            try {
+                getJson("$catalog/search/$kind?q=${q(query)}&limit=25", timeoutS = 12L).optJSONArray(kind).objects()
+            } catch (_: Throwable) {
+                emptyList()
+            }
+        }.let { Triple(it[0], it[1], it[2]) }
+        if (tracks.isEmpty() && releases.isEmpty() && artists.isEmpty()) {
+            throw ErrorLoadingException("Monochrome: no answer from the catalogue")
         }
+        val out = ArrayList<SearchResponse>()
+        tracks.mapNotNullTo(out) { trackCard(it) }
+        artists.take(4).mapNotNullTo(out) { artistCard(it) }
+        releases.mapNotNullTo(out) { releaseCard(it) }
         return out.distinctBy { it.url }
     }
 
@@ -227,12 +241,13 @@ class MonochromeProvider : MainAPI() {
             this.season = t.optInt("discNumber", 1).takeIf { it > 0 } ?: 1
             this.posterUrl = t.str("artwork") ?: fallbackPoster
             this.description = artist.ifBlank { null }
-            this.runTime = (t.optLong("duration", 0L) / 1000L).toInt().takeIf { it > 0 }
+            // runTime is minutes; the api gives milliseconds
+            this.runTime = ((t.optLong("duration", 0L) + 30_000L) / 60_000L).toInt().takeIf { it > 0 }
         }
     }
 
     private suspend fun loadAlbum(id: String): LoadResponse {
-        val r = getJson("$api/releases/$id")
+        val r = try { getJson("$catalog/releases/$id") } catch (_: Throwable) { getJson("$oldApi/releases/$id") }
         val title = r.str("title") ?: "Album"
         val artist = artistsOf(r)
         val cover = artwork(r, id)
@@ -253,7 +268,7 @@ class MonochromeProvider : MainAPI() {
     }
 
     private suspend fun loadArtist(id: String): LoadResponse {
-        val a = getJson("$api/artists/$id")
+        val a = try { getJson("$catalog/artists/$id") } catch (_: Throwable) { getJson("$oldApi/artists/$id") }
         val name = a.str("displayName", "name") ?: "Artist"
         val avatar = a.str("avatar")
         var n = 0
@@ -273,11 +288,11 @@ class MonochromeProvider : MainAPI() {
 
     private suspend fun loadTrack(id: String, releaseId: String?): LoadResponse {
         // there is no single-track endpoint; the track is read from its album
-        val album = releaseId?.let { rid -> try { getJson("$api/releases/$rid") } catch (_: Throwable) { null } }
+        val album = releaseId?.let { rid -> try { getJson("$catalog/releases/$rid") } catch (_: Throwable) { null } }
         val t = album?.optJSONArray("tracks").objects().firstOrNull { it.str("trackId", "id") == id }
         val title = t?.str("title") ?: "Track"
         val artist = t?.let { artistsOf(it) } ?: ""
-        val cover = t?.let { artwork(it, releaseId) } ?: releaseId?.let { "$api/proxy/mi/$it-1A01.jpg" }
+        val cover = t?.let { artwork(it, releaseId) } ?: releaseId?.let { "$api/default/proxy/mi/$it-1A01.jpg" }
         val others = album?.optJSONArray("tracks").objects()
             .filter { it.str("trackId") != id }
             .mapNotNull { trackCard(it.apply { if (!has("artwork")) put("artwork", cover); if (!has("releaseId")) put("releaseId", releaseId) }) }
@@ -306,11 +321,34 @@ class MonochromeProvider : MainAPI() {
             ?: Regex("(\\d{6,})").findAll(data).lastOrNull()?.groupValues?.get(1)
             ?: return false
 
-        // the stream endpoint returns the FLAC file itself
+        // The file needs a playback session (?s=); without it every request is refused with 401.
+        var session = MonochromeSession.ensure()
+            ?: throw ErrorLoadingException("Monochrome: playback check failed - ${MonochromeSession.lastProblem ?: "try again"}")
+
+        // the site's source picker: which file serves this track, as a path on the api host
+        suspend fun pick(s: String) = app.get(
+            "$api/play/$id?q=lossless&s=${q(s)}",
+            headers = headers,
+            timeout = 20L,
+        )
+        var r = pick(session)
+        if (r.code == 401 || r.code == 403) {
+            // the server no longer accepts this session: get a fresh one and ask once more
+            MonochromeSession.forget()
+            session = MonochromeSession.ensure()
+                ?: throw ErrorLoadingException("Monochrome: playback check failed - ${MonochromeSession.lastProblem ?: "try again"}")
+            r = pick(session)
+        }
+        if (r.code == 404) return false
+        val path = runCatching { JSONObject(r.text).optString("url") }.getOrNull()?.takeIf { it.startsWith("/") }
+            ?: "/default/track/$id"
+        val file = "$api$path" + (if (path.contains("?")) "&" else "?") + "s=" + q(session)
+
         callback.invoke(
-            newExtractorLink(name, "$name FLAC (lossless)", "$api/track/$id", ExtractorLinkType.VIDEO) {
+            newExtractorLink(name, "$name FLAC (lossless)", file, ExtractorLinkType.VIDEO) {
                 this.referer = "$mainUrl/"
-                this.quality = Qualities.Unknown.value
+                // 1411 = CD lossless on the scale the CNCVerse bridge reads
+                this.quality = 1411
                 this.headers = mapOf("Origin" to mainUrl, "User-Agent" to ua)
             }
         )

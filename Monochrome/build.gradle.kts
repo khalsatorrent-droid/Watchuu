@@ -1,4 +1,4 @@
-version = 5
+version = 6
 
 dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
@@ -6,7 +6,7 @@ dependencies {
 
 cloudstream {
     language = "en"
-    description = "Lossless music from Monochrome (monochrome.st) - search songs, albums and artists"
+    description = "Lossless music from Monochrome (monochrome.st) - search songs, albums and artists; passes the site's playback check automatically"
     authors = listOf("khalsatorrent-droid")
 
     status = 1

@@ -6,7 +6,6 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.SharedPreferences
 import android.view.ViewGroup
-import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
@@ -36,7 +35,7 @@ import org.json.JSONObject
  *        -> {"session": "...", "expires": <unix seconds>}          (about ten hours)
  *   3. it renews 30 minutes before `expires` (M0 = 1800)
  *
- * Here the Turnstile widget runs in a WebView whose page address is https://monochrome.st/, so
+ * The widget runs in a WebView whose page address is https://monochrome.st/challenge, so
  * Cloudflare sees the site's own origin. A hidden WebView is tried first; if Cloudflare wants an
  * interaction, or nothing comes back in time, a small window shows the check for one tap. The
  * session is kept on the device and reused until it is close to expiry.
@@ -82,7 +81,7 @@ object MonochromeSession {
      */
     suspend fun ensure(allowWindow: Boolean = true): String? = lock.withLock {
         current()?.let { return@withLock it }
-        val token = withTimeoutOrNull(25_000L) { solve(visible = false) }
+        val token = withTimeoutOrNull(15_000L) { solve(visible = false) }
             ?: if (allowWindow) withTimeoutOrNull(120_000L) { solve(visible = true) } else null
         if (token == null) {
             lastProblem = lastProblem ?: "The playback check did not finish"
@@ -130,10 +129,6 @@ object MonochromeSession {
           turnstile.render('#w', {
             sitekey: '$SITEKEY',
             appearance: 'interaction-only',
-            'before-interactive-callback': function () { MonoBridge.state('interactive'); },
-            'after-interactive-callback': function () { MonoBridge.state('idle'); },
-            callback: function (t) { MonoBridge.done(t); },
-            'error-callback': function () { MonoBridge.state('error'); },
             'timeout-callback': function () { turnstile.reset(); }
           });
         };
@@ -142,26 +137,41 @@ object MonochromeSession {
         </body></html>
     """.trimIndent()
 
-    private class Bridge(val token: CompletableDeferred<String?>, val onInteractive: () -> Unit) {
-        @JavascriptInterface
-        fun done(t: String?) {
-            if (!t.isNullOrBlank()) token.complete(t)
-        }
+    /**
+     * Reads the widget state from the page: "t:<token>" once Turnstile has passed, "i" while it shows a
+     * box to tick, "" while it is still working.
+     */
+    private const val PROBE = "(function(){try{" +
+        "var t=window.turnstile&&turnstile.getResponse&&turnstile.getResponse();" +
+        "if(t)return 't:'+t;" +
+        "var f=document.querySelector('#w iframe');" +
+        "return f&&f.offsetHeight>20?'i':'';" +
+        "}catch(e){return ''}})()"
 
-        @JavascriptInterface
-        fun state(s: String?) {
-            when (s) {
-                "interactive" -> onInteractive()
-                "error" -> token.complete(null)
-            }
-        }
+    /** Holds the WebView on screen without showing it, so Cloudflare's widget really runs. */
+    private fun attachHidden(act: Activity, wv: WebView): ViewGroup? {
+        val root = act.findViewById<ViewGroup>(android.R.id.content) ?: return null
+        val d = act.resources.displayMetrics.density
+        wv.alpha = 0f
+        wv.isFocusable = false
+        root.addView(wv, ViewGroup.LayoutParams((300 * d).toInt(), (80 * d).toInt()))
+        return root
     }
 
-    /** Step 1: run Turnstile and wait for its token. */
+    /**
+     * Step 1: run Turnstile and wait for its token.
+     *
+     * v6 drew its own copy of the widget into an unattached WebView. That WebView was never on
+     * screen, so Cloudflare's frame often never finished, and every play waited 25 s for nothing
+     * before the window opened. Now the WebView is attached to the screen (invisible for the quiet
+     * attempt) and the token is read straight from the widget, the way the site's own check page
+     * (https://monochrome.st/challenge, embedded by its desktop app) is read.
+     */
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun solve(visible: Boolean): String? {
         val token = CompletableDeferred<String?>()
         var webView: WebView? = null
+        var host: ViewGroup? = null
         var dialog: AlertDialog? = null
         try {
             withContext(Dispatchers.Main) {
@@ -171,7 +181,7 @@ object MonochromeSession {
                     token.complete(null)
                     return@withContext
                 }
-                val ctx: Context = (if (visible) act else appContext ?: act) ?: run {
+                val ctx: Context = act ?: appContext ?: run {
                     token.complete(null)
                     return@withContext
                 }
@@ -179,13 +189,14 @@ object MonochromeSession {
                 webView = wv
                 wv.settings.javaScriptEnabled = true
                 wv.settings.domStorageEnabled = true
+                wv.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 wv.webViewClient = WebViewClient()
-                wv.addJavascriptInterface(Bridge(token) {
-                    // the hidden attempt cannot be ticked: give up on it so the window takes over
-                    if (!visible) token.complete(null)
-                }, "MonoBridge")
-                wv.loadDataWithBaseURL("$ORIGIN/", page(), "text/html", "utf-8", null)
+                // The widget is drawn on the site's own origin. Loading monochrome.st/challenge by
+                // address is not used: a WebView that ever opened the site gets its service worker,
+                // which answers every page with the full app instead of the check page.
+                wv.loadDataWithBaseURL("$ORIGIN/challenge", page(), "text/html", "utf-8", null)
 
+                if (!visible && act != null) host = attachHidden(act, wv)
                 if (visible && act != null) {
                     val box = LinearLayout(act).apply {
                         orientation = LinearLayout.VERTICAL
@@ -203,12 +214,36 @@ object MonochromeSession {
                         .setOnCancelListener { token.complete(null) }
                         .show()
                 }
+
+                // poll the widget twice a second
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                val poll = object : Runnable {
+                    override fun run() {
+                        if (token.isCompleted) return
+                        runCatching {
+                            wv.evaluateJavascript(PROBE) { raw ->
+                                val v = raw?.trim('"').orEmpty()
+                                when {
+                                    v.startsWith("t:") && v.length > 10 -> token.complete(v.substring(2))
+                                    // the quiet attempt cannot be ticked: hand over to the window
+                                    v == "i" && !visible -> {
+                                        lastProblem = null
+                                        token.complete(null)
+                                    }
+                                }
+                            }
+                        }
+                        if (!token.isCompleted) handler.postDelayed(this, 500L)
+                    }
+                }
+                handler.postDelayed(poll, 800L)
             }
             return token.await()
         } finally {
             // runs even when the attempt was timed out, so the WebView never leaks
             withContext(NonCancellable + Dispatchers.Main) {
                 runCatching { dialog?.dismiss() }
+                runCatching { host?.removeView(webView) }
                 runCatching { webView?.stopLoading(); webView?.destroy() }
             }
         }

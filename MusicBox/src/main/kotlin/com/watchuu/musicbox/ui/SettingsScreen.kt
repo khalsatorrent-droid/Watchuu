@@ -414,7 +414,7 @@ object SettingsScreen {
 
         val scroll = ScrollView(context).apply { addView(root) }
         AlertDialog.Builder(context)
-            .setTitle("MusicBox 79")
+            .setTitle("MusicBox 83")
             .setView(scroll)
             .setPositiveButton("Close", null)
             .show()

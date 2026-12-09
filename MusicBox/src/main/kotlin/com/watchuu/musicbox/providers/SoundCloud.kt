@@ -248,7 +248,20 @@ object SoundCloud : MusicProvider {
             .getOrNull()?.array("collection")?.objects()?.forEach { item ->
                 trackOf(item)?.let { tracks.add(it) }
             }
-        return user.copy(topTracks = tracks)
+        // Mornye 1.0.16: an artist page lists every album, following next_href page by page.
+        val albums = ArrayList<Album>()
+        var offset: String? = null
+        for (page in 0 until 6) {
+            val data = runCatching {
+                scGet("users/$id/albums", "limit=50" + (offset?.let { "&offset=$it" } ?: ""))
+            }.getOrNull() ?: break
+            val items = data.array("collection")?.objects() ?: emptyList()
+            items.forEach { item -> playlistOf(item)?.let { albums.add(it) } }
+            offset = Regex("[?&]offset=([A-Za-z0-9%._~-]{1,512})(?:[&#]|$)")
+                .find(data.optStringOrNull("next_href") ?: "")?.groupValues?.get(1)
+            if (offset == null || items.isEmpty()) break
+        }
+        return user.copy(topTracks = tracks, albums = albums)
     }
 
     // ------------------------------------------------------------------ streams

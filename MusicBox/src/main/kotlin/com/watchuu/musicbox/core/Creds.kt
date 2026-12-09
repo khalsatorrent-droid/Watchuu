@@ -183,6 +183,15 @@ object AuthSpecs {
             ),
         ),
         q(
+            "applemusic", "Apple Music",
+            "Public web-player token for the catalogue, signed session (zarz-v2) for /dl/app downloads.",
+            listOf(
+                Field("applemusic.storefront", "Storefront", "Two-letter country of the catalogue, e.g. us, in, gb", default = "us"),
+                Field("applemusic.quality", "Download quality", "ALAC_LOSSLESS | DOLBY_ATMOS | DOLBY_DIGITAL | AAC_256", default = "ALAC_LOSSLESS"),
+            ),
+            appVersion = "apple-music@1.5.2",
+        ),
+        q(
             "beatport", "Beatport",
             "Signed session (zarz-v2) for Beatport V2 downloads.",
             listOf(),

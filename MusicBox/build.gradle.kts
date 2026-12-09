@@ -3,11 +3,11 @@ dependencies {
 }
 
 // use an integer for version numbers
-version = 82
+version = 83
 
 cloudstream {
     language = "en"
-    description = "Music – multi-provider (JioSaavn, Deezer, TIDAL, Qobuz, Amazon, SoundCloud, YouTube Music, Beatport, Jellyfin) with ZARZ signed-session playback and in-app authorization"
+    description = "Music – multi-provider (JioSaavn, Deezer, TIDAL, Qobuz, Amazon, Apple Music, SoundCloud, YouTube Music, Beatport, Jellyfin; Spotify, Melon, Genie and Bugs catalogues) with ZARZ signed-session playback and in-app authorization"
     authors = listOf("khalsatorrent-droid")
 
     status = 1

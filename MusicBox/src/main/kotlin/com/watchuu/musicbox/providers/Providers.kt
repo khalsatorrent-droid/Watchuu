@@ -20,10 +20,15 @@ object Providers {
         Tidal,
         Qobuz,
         Amazon,
+        AppleMusic,
         SoundCloud,
         YtMusic,
         Beatport,
         Jellyfin,
+        Spotify,
+        Melon,
+        Genie,
+        Bugs,
     )
 
     fun byId(id: String): MusicProvider? = all.firstOrNull { it.id == id }

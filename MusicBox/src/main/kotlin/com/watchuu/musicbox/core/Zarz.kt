@@ -418,6 +418,7 @@ object Zarz {
         body: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
         retryOnSession: Boolean = true,
+        busyRetries: Int = 4,
     ): Http.Res {
         var session = ensure(appVersion)
         val target = url(path)
@@ -464,6 +465,16 @@ object Zarz {
         }
         val retryable = error?.optBoolean("retryable", false) ?: false
         val retryAfter = error?.optLong("retry_after_seconds", 0L) ?: 0L
+        // "Server busy, retry shortly" (429 V2_BUSY) and 503s the gateway marks retryable are passing:
+        // the gateway says how long to wait, and Mornye waits and asks again. v83 gave up at once.
+        val busy = (res.code == 429 && (code == "V2_BUSY" || code == "BUSY" || retryable || retryAfter in 1..15)) ||
+            (res.code == 503 && retryable && action.isEmpty())
+        if (busy && busyRetries > 0) {
+            val wait = (if (retryAfter > 0) retryAfter * 1000L else 2000L).coerceIn(1000L, 10_000L)
+            Diag.log("zarz", "gateway busy for $path, retrying in ${wait / 1000}s ($busyRetries left)")
+            Thread.sleep(wait)
+            return signedFetch(appVersion, method, path, body, extraHeaders, retryOnSession, busyRetries - 1)
+        }
         if (res.code == 503 && retryable && action.isEmpty()) {
             throw SignedError("provider unavailable", res.code, retryable = true, retryAfterMs = retryAfter * 1000L)
         }

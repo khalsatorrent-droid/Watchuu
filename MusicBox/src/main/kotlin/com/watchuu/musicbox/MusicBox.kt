@@ -37,7 +37,7 @@ class MusicBoxPlugin : Plugin() {
         Creds.init(context)
         com.watchuu.musicbox.core.LocalStream.spoolDir = context.cacheDir
         com.watchuu.musicbox.core.LocalStream.log = { Diag.log("stream", it) }
-        Diag.log("plugin", "load, version 83")
+        Diag.log("plugin", "load, version 84")
         registerMainAPI(MusicBoxProvider())
         openSettings = { ctx -> SettingsScreen.show(ctx) }
     }
@@ -570,6 +570,14 @@ internal object TrackMatcher {
     }
 
     suspend fun find(provider: com.watchuu.musicbox.core.MusicProvider, wanted: Track): Track? {
+        // song.link first: an exact link to the same recording, no catalogue search needed
+        // (Amazon refuses searches from some regions outright).
+        if (com.watchuu.musicbox.core.SongLink.supports(provider.id)) {
+            val linked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { com.watchuu.musicbox.core.SongLink.find(provider.id, wanted) }.getOrNull()
+            }
+            if (linked != null) return linked
+        }
         val title = cleanTitle(wanted.title)
         val wantedTitle = key(title)
         val artists = leadArtists(wanted.artists)

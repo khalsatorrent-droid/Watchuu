@@ -94,7 +94,7 @@ class ArcodProvider : MainAPI() {
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         val query = request.data.removePrefix("q:")
-        val items = runCatching { searchPage(query, page) }.getOrElse { emptyList<SearchResponse>() to false }
+        val items = searchPage(query, page)
         return newHomePageResponse(HomePageList(request.name, items.first), items.second)
     }
 
@@ -107,7 +107,10 @@ class ArcodProvider : MainAPI() {
         val root = ArcodApi.get(
             "/api/player/search",
             mapOf("q" to query.trim(), "limit" to PAGE.toString(), "offset" to offset.toString())
-        ) ?: return emptyList<SearchResponse>() to false
+        ) ?: throw ErrorLoadingException(
+            // the server's own reason, e.g. "No healthy Qobuz tokens available" when its Qobuz pool is dry
+            "Arcod: ${ArcodApi.lastError ?: "no answer from the site"}"
+        )
 
         val data = root.optJSONObject("data") ?: return emptyList<SearchResponse>() to false
         val out = ArrayList<SearchResponse>()
@@ -166,7 +169,8 @@ class ArcodProvider : MainAPI() {
     }
 
     private suspend fun loadAlbum(slug: String, url: String): LoadResponse? {
-        val root = ArcodApi.get("/api/player/get-album", mapOf("album_id" to slug)) ?: return null
+        val root = ArcodApi.get("/api/player/get-album", mapOf("album_id" to slug))
+            ?: throw ErrorLoadingException("Arcod: ${ArcodApi.lastError ?: "album not available"}")
         val album = root.optJSONObject("data") ?: return null
 
         val title = album.str("title") ?: "Album"
@@ -218,14 +222,17 @@ class ArcodProvider : MainAPI() {
             ?: Regex("(\\d{5,})").findAll(data).lastOrNull()?.groupValues?.get(1)
             ?: return false
 
-        // the api answers with a signed url on the same host; nothing else is needed to play it
-        val (url, label) = ArcodApi.streamUrl(id) ?: return false
-        callback.invoke(
-            newExtractorLink(name, label, url, ExtractorLinkType.VIDEO) {
-                this.referer = "${ArcodApi.SITE}/"
-                this.quality = Qualities.Unknown.value
-            }
-        )
+        // one signed url per quality, best first, so a failing one leaves the others to fall back on
+        val streams = ArcodApi.streams(id)
+        if (streams.isEmpty()) throw ErrorLoadingException("Arcod: ${ArcodApi.lastError ?: "no stream for this track"}")
+        streams.forEach { s ->
+            callback.invoke(
+                newExtractorLink(name, s.label, s.url, ExtractorLinkType.VIDEO) {
+                    this.referer = "${ArcodApi.SITE}/"
+                    this.quality = s.rank
+                }
+            )
+        }
         return true
     }
 }

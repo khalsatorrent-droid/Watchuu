@@ -107,7 +107,7 @@ object ArcodSettings {
                 val n = (data?.optJSONObject("albums")?.optJSONArray("items")?.length() ?: 0)
                     .coerceAtLeast(data?.optJSONObject("most_popular")?.optJSONArray("items")?.length() ?: 0)
                 val msg = if (n > 0) "catalogue OK (${System.currentTimeMillis() - t0}ms)"
-                else "no answer - sign in first, then try again"
+                else "the site said: ${ArcodApi.lastError ?: "nothing - sign in first, then try again"}"
                 withContext(Dispatchers.Main) {
                     Toast.makeText(act, "Arcod: $msg", Toast.LENGTH_LONG).show()
                 }

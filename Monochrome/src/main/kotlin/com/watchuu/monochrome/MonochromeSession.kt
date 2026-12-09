@@ -111,7 +111,7 @@ object MonochromeSession {
                 return null
             }
             // the site's own fallback when `expires` is missing: now + 30 min + 10 min
-            val expires = j.optLong("expires", 0L).takeIf { it > 0 } ?: (now() + RENEW_EARLY_S + 600)
+            val expires = j?.optLong("expires", 0L)?.takeIf { it > 0 } ?: (now() + RENEW_EARLY_S + 600)
             prefs?.edit()?.putString("session", session)?.putLong("expires", expires)?.apply()
             lastProblem = null
             session

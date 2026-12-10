@@ -1,0 +1,236 @@
+package com.watchuu.tgmusic
+
+import android.content.Context
+import com.lagradost.cloudstream3.HomePageList
+import com.lagradost.cloudstream3.HomePageResponse
+import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.MainPageRequest
+import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.mainPageOf
+import com.lagradost.cloudstream3.newEpisode
+import com.lagradost.cloudstream3.newHomePageResponse
+import com.lagradost.cloudstream3.newMovieSearchResponse
+import com.lagradost.cloudstream3.newTvSeriesLoadResponse
+import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
+import com.lagradost.cloudstream3.plugins.Plugin
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.lagradost.cloudstream3.utils.Qualities
+import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.watchuu.tgmusic.core.Bots
+import com.watchuu.tgmusic.core.Creds
+import com.watchuu.tgmusic.core.Diag
+import com.watchuu.tgmusic.core.Hit
+import com.watchuu.tgmusic.core.Links
+import com.watchuu.tgmusic.core.Track
+import com.watchuu.tgmusic.core.jsonOrNull
+import com.watchuu.tgmusic.providers.Catalogues
+import com.watchuu.tgmusic.tg.FileServer
+import com.watchuu.tgmusic.tg.TgSession
+import com.watchuu.tgmusic.ui.SettingsScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+@CloudstreamPlugin
+class TgMusicPlugin : Plugin() {
+    override fun load(context: Context) {
+        Creds.init(context)
+        Diag.log("plugin", "load")
+        registerMainAPI(TgMusicProvider())
+        openSettings = { ctx -> SettingsScreen.show(ctx) }
+    }
+}
+
+/**
+ * Songs are searched in the catalogues you switched on. Playing one sends the song's link to your
+ * Telegram bot and plays the audio file the bot sends back.
+ */
+class TgMusicProvider : MainAPI() {
+    override var name = "Telegram Music"
+    override var mainUrl = "https://telegram.org"
+    override val supportedTypes = setOf(TvType.Music, TvType.Others)
+    override val hasQuickSearch = false
+    override val hasMainPage = true
+
+    private val hitCache = java.util.concurrent.ConcurrentHashMap<String, Hit>()
+
+    private fun searchResponseFor(hit: Hit): SearchResponse {
+        hitCache[hit.url] = hit
+        return newMovieSearchResponse(hit.title, hit.url, TvType.Music, false) {
+            posterUrl = hit.cover
+        }
+    }
+
+    override val mainPage = mainPageOf(
+        "top hits" to "Top hits",
+        "new releases" to "New releases",
+        "love songs" to "Love songs",
+        "workout" to "Workout",
+    )
+
+    private suspend fun searchAll(query: String, limit: Int): List<Hit> = coroutineScope {
+        Catalogues.enabled().filter { it.canCatalogue }.map { provider ->
+            async(Dispatchers.IO) {
+                try {
+                    provider.search(query, limit)
+                } catch (e: Throwable) {
+                    Diag.log("search", "${provider.id} failed: ${e.message}")
+                    emptyList()
+                }
+            }
+        }.awaitAll().flatten()
+    }
+
+    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        val out = ArrayList<SearchResponse>()
+        if (page <= 1) {
+            val seen = HashSet<String>()
+            for (hit in searchAll(request.data, 12)) {
+                if (hit.kind == Hit.Kind.ARTIST) continue
+                if (seen.add("${hit.kind}|${hit.title.lowercase()}|${hit.subtitle?.lowercase()}")) out.add(searchResponseFor(hit))
+            }
+        }
+        return newHomePageResponse(HomePageList(request.name, out, false), hasNext = false)
+    }
+
+    override suspend fun search(query: String): List<SearchResponse>? {
+        val seen = HashSet<String>()
+        val out = ArrayList<SearchResponse>()
+        for (hit in searchAll(query, 20)) {
+            if (seen.add("${hit.kind}|${hit.title.lowercase()}|${hit.subtitle?.lowercase()}")) out.add(searchResponseFor(hit))
+        }
+        return out.ifEmpty { null }
+    }
+
+    override suspend fun load(url: String): LoadResponse? {
+        val parsed = Links.parse(url) ?: return null
+        val provider = Catalogues.byId(parsed.provider) ?: return null
+        return when (parsed.kind) {
+            "track" -> {
+                val track = runCatching { provider.track(parsed.id) }.getOrNull() ?: hitCache[url]?.track ?: return null
+                val episode = newEpisode(episodeData(track), {
+                    this.name = track.title
+                    this.posterUrl = track.cover
+                    this.episode = 1
+                    this.runTime = ((track.durationMs ?: 0L) / 1000L).toInt()
+                }, false)
+                newTvSeriesLoadResponse(track.title, url, TvType.Music, listOf(episode)) {
+                    this.posterUrl = track.cover
+                    this.plot = buildString {
+                        append(track.artistLine)
+                        track.albumName?.let { append(" — $it") }
+                    }
+                    this.year = track.year
+                }
+            }
+            "album" -> {
+                val album = runCatching { provider.album(parsed.id) }.getOrNull() ?: hitCache[url]?.album ?: return null
+                val episodes = album.tracks.mapIndexed { index, track ->
+                    newEpisode(episodeData(track), {
+                        this.name = "${index + 1}. ${track.title}"
+                        this.posterUrl = track.cover ?: album.cover
+                        this.episode = index + 1
+                        this.runTime = ((track.durationMs ?: 0L) / 1000L).toInt()
+                    }, false)
+                }
+                newTvSeriesLoadResponse(album.title, url, TvType.Music, episodes) {
+                    this.posterUrl = album.cover
+                    this.plot = album.artists.joinToString(", ")
+                    this.year = album.year
+                }
+            }
+            "artist" -> {
+                val artist = runCatching { provider.artist(parsed.id) }.getOrNull() ?: hitCache[url]?.artist ?: return null
+                val episodes = artist.topTracks.mapIndexed { index, track ->
+                    newEpisode(episodeData(track), {
+                        this.name = track.title
+                        this.posterUrl = track.cover ?: artist.image
+                        this.episode = index + 1
+                        this.runTime = ((track.durationMs ?: 0L) / 1000L).toInt()
+                    }, false)
+                }
+                newTvSeriesLoadResponse(artist.name, url, TvType.Music, episodes) {
+                    this.posterUrl = artist.image
+                    this.plot = "Artist"
+                    this.recommendations = artist.albums.map { album ->
+                        newMovieSearchResponse(album.title, Links.album(provider.id, album.id), TvType.Music, false) {
+                            this.posterUrl = album.cover
+                        }
+                    }
+                }
+            }
+            else -> null
+        }
+    }
+
+    private fun episodeData(track: Track): String = JSONObject()
+        .put("p", track.provider)
+        .put("i", track.id)
+        .put("t", track.title)
+        .put("a", track.artistLine)
+        .put("u", track.webUrl ?: "")
+        .toString()
+
+    override suspend fun loadLinks(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ): Boolean {
+        val obj = jsonOrNull(data) ?: return false
+        val title = obj.optString("t")
+        val artist = obj.optString("a")
+        val url = obj.optString("u").ifBlank { null }
+
+        if (!TgSession.isLoggedIn()) {
+            Diag.log("links", "not signed in to Telegram; open the extension settings")
+            return false
+        }
+        val bots = Bots.order().let { if (Bots.fallbackToOthers()) it else it.take(1) }
+        if (bots.isEmpty()) {
+            Diag.log("links", "no bot added; open the extension settings")
+            return false
+        }
+
+        for (bot in bots) {
+            val message = Bots.message(bot, url, title, artist)
+            val file = try {
+                withContext(Dispatchers.IO) { TgSession.fetchFile(bot, message) }
+            } catch (e: Throwable) {
+                Diag.log("links", "${bot.handle} failed: ${e.message}")
+                continue
+            }
+            val label = qualityLabel(file.mime, file.fileName)
+            callback(
+                newExtractorLink(
+                    "Telegram · ${bot.handle}",
+                    "${bot.handle} · $label",
+                    FileServer.urlFor(file),
+                    ExtractorLinkType.VIDEO
+                ) {
+                    this.quality = Qualities.Unknown.value
+                }
+            )
+            return true
+        }
+        return false
+    }
+
+    private fun qualityLabel(mime: String?, fileName: String?): String {
+        val ext = (fileName ?: "").substringAfterLast('.', "").uppercase()
+        if (ext.isNotBlank()) return ext
+        return when ((mime ?: "").lowercase()) {
+            "audio/flac", "audio/x-flac" -> "FLAC"
+            "audio/mpeg" -> "MP3"
+            "audio/mp4", "audio/x-m4a" -> "M4A"
+            else -> "audio"
+        }
+    }
+}

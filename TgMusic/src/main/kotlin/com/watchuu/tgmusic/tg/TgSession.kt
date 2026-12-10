@@ -1,0 +1,98 @@
+package com.watchuu.tgmusic.tg
+
+import com.watchuu.tgmusic.core.Bot
+import com.watchuu.tgmusic.core.Creds
+import com.watchuu.tgmusic.core.Diag
+import com.watchuu.tgmusic.mtproto.MtSession
+import com.watchuu.tgmusic.mtproto.TelegramClient
+import java.util.concurrent.ConcurrentHashMap
+
+/** The one Telegram login this extension keeps, plus the bot conversation that turns a link into a file. */
+object TgSession {
+    private var client: TelegramClient? = null
+    private var builtFor: String = ""
+
+    private val store = object : TelegramClient.Store {
+        override fun get(key: String): String? = Creds.get(key)
+        override fun put(key: String, value: String?) = Creds.set(key, value)
+    }
+
+    fun apiId(): Int = Creds.get("tg.api_id")?.trim()?.toIntOrNull() ?: 0
+    fun apiHash(): String = Creds.get("tg.api_hash")?.trim() ?: ""
+    fun hasApiKeys(): Boolean = apiId() > 0 && apiHash().length >= 16
+
+    fun isLoggedIn(): Boolean = Creds.has("tg.user")
+    fun userLabel(): String = Creds.get("tg.user_label") ?: ""
+
+    @Synchronized
+    fun client(): TelegramClient {
+        val sig = "${apiId()}:${apiHash()}"
+        var c = client
+        if (c == null || builtFor != sig) {
+            c?.close()
+            c = TelegramClient(apiId(), apiHash(), store, MtSession.Log { Diag.log("tg", it) })
+            client = c
+            builtFor = sig
+        }
+        return c
+    }
+
+    private val cache = ConcurrentHashMap<String, Pair<Long, TelegramClient.FileInfo>>()
+    private const val CACHE_MS = 20 * 60 * 1000L
+
+    private fun isAudio(f: TelegramClient.FileInfo): Boolean {
+        val mime = (f.mime ?: "").lowercase()
+        if (mime.startsWith("audio/")) return true
+        val name = (f.fileName ?: "").lowercase()
+        val ext = name.substringAfterLast('.', "")
+        return ext in setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "alac", "wma")
+    }
+
+    /**
+     * Sends [text] to [bot] and waits for the audio file it answers with. Blocking; call it off the main thread.
+     * Throws with a readable message when the bot stays silent or Telegram refuses.
+     */
+    fun fetchFile(bot: Bot, text: String): TelegramClient.FileInfo {
+        val key = bot.username.lowercase() + "|" + text
+        cache[key]?.let { (at, f) -> if (System.currentTimeMillis() - at < CACHE_MS) return f }
+
+        val c = client()
+        val peer = c.resolvePeer(bot.username)
+        var before = c.latestMessageId(peer)
+        if (before == 0) {
+            // a bot that has never been spoken to usually wants /start first
+            c.sendText(peer, "/start")
+            Thread.sleep(2500)
+            before = c.latestMessageId(peer)
+        }
+        Diag.log("tg", "-> ${bot.handle}: $text")
+        c.sendText(peer, text)
+
+        val deadline = System.currentTimeMillis() + bot.waitSeconds * 1000L
+        val pressed = HashSet<Int>()
+        var lastText = ""
+        while (System.currentTimeMillis() < deadline) {
+            Thread.sleep(2000)
+            val messages = c.incomingSince(peer, before, bot.username)
+            for (m in messages) {
+                val file = m.file
+                if (file != null && isAudio(file)) {
+                    Diag.log("tg", "<- ${bot.handle}: ${file.fileName ?: "file"} ${file.mime} ${file.size / 1024} KiB")
+                    cache[key] = System.currentTimeMillis() to file
+                    return file
+                }
+                if (!m.text.isNullOrBlank()) lastText = m.text!!
+                if (bot.button.isNotBlank() && m.id !in pressed && m.buttons.isNotEmpty()) {
+                    val i = m.buttons.indexOfFirst { it.contains(bot.button, ignoreCase = true) }
+                    if (i >= 0) {
+                        pressed.add(m.id)
+                        Diag.log("tg", "pressing \"${m.buttons[i]}\"")
+                        c.pressButton(peer, m.id, m.buttonData[i])
+                    }
+                }
+            }
+        }
+        val hint = if (lastText.isNotBlank()) " Its last message: ${lastText.take(160)}" else ""
+        throw TelegramClient.TgError("${bot.handle} did not send a file within ${bot.waitSeconds}s.$hint")
+    }
+}

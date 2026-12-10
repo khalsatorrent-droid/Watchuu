@@ -1,0 +1,533 @@
+package com.watchuu.tgmusic.mtproto;
+
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.math.BigInteger;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * One MTProto connection to one datacenter: TCP "intermediate" transport, the
+ * authorization key exchange, and the encrypted request/response loop.
+ *
+ * Requests are strictly sequential ({@link #call} is synchronized). That keeps the protocol
+ * state (salt, sequence numbers, acknowledgements) trivial, and every use in this app is
+ * "send one thing, wait for its answer".
+ */
+public final class MtSession {
+
+    public static final int LAYER = 236;
+
+    /** Where the key material of a datacenter is kept between runs. */
+    public interface KeyStore {
+        /** @return 256-byte auth key or null */
+        byte[] loadKey(int dc);
+        void saveKey(int dc, byte[] key);
+        void dropKey(int dc);
+    }
+
+    public interface Log { void d(String message); }
+
+    public static final class RpcException extends RuntimeException {
+        public final int code;
+        public final String text;
+        public RpcException(int code, String text) {
+            super("RPC " + code + " " + text);
+            this.code = code;
+            this.text = text;
+        }
+        /** PHONE_MIGRATE_4, FILE_MIGRATE_4, ... -> 4, else -1. */
+        public int migrateDc() {
+            int i = text.lastIndexOf("_MIGRATE_");
+            if (i < 0) return -1;
+            try { return Integer.parseInt(text.substring(i + 9)); } catch (Exception e) { return -1; }
+        }
+        /** FLOOD_WAIT_30 -> 30, else -1. */
+        public int floodWait() {
+            if (!text.startsWith("FLOOD_WAIT_") && !text.startsWith("SLOWMODE_WAIT_")) return -1;
+            try { return Integer.parseInt(text.substring(text.lastIndexOf('_') + 1)); } catch (Exception e) { return -1; }
+        }
+    }
+
+    /** Production datacenters (host list per dc id, tried in order). */
+    private static final String[][] DCS = {
+            {},
+            {"149.154.175.53", "149.154.175.52"},
+            {"149.154.167.41", "149.154.167.50", "149.154.167.51"},
+            {"149.154.175.100", "149.154.175.102"},
+            {"149.154.167.91", "149.154.167.92"},
+            {"91.108.56.191", "91.108.56.130", "91.108.56.100"},
+    };
+
+    // The two currently valid server RSA keys (PKCS#1 DER, base64), from Telegram's own clients.
+    private static final String[] SERVER_KEYS = {
+            "MIIBCgKCAQEAyMEdY1aR+sCR3ZSJrtztKTKqigvO/vBfqACJLZtS7QMgCGXJ6XIRyy7mx66W0/sOFa7/1mAZtEoIokDP3ShoqF4fVNb6XeqgQfaUHd8wJpDWHcR2OFwvplUUI1PLTktZ9uW2WE23b+ixNwJjJGwBDJPQEQFBE+vfmH0JP503wr5INS1poWg/j25sIWeYPHYeOrFp/eXaqhISP6G+q2IeTaWTXpwZj4LzXq5YOpk4bYEQ6mvRq7D1aHWfYmlEGepfaYR8Q0YqvvhYtMte3ITnuSJs171+GDqpdKcSwHnd6FudwGO4pcCOj4WcDuXc2CTHgH8gFTNhp/Y8/SpDOhvn9QIDAQAB",
+            "MIIBCgKCAQEA6LszBcC1LGzyr992NzE0ieY+BSaOW622Aa9Bd4ZHLl+TuFQ4lo4g5nKaMBwK/BIb9xUfg0Q29/2mgIR6Zr9krM7HjuIcCzFvDtr+L0GQjae9H0pRB2OO62cECs5HKhT5DZ98K33vmWiLowc621dQuwKWSQKjWf50XYFw42h21P2KXUGyp2y/+aEyZ+uVgLLQbRA1dEjSDZ2iGRy12Mk5gpYc397aYp438fsJoHIgJ2lgMv5h7WY9t6N/byY9Nw9p21Og3AoXSL2q/2IJ1WRUhebgAdGVMlV1fkuOQoEzR7EdpqtQD9Cs5+bfo3Nhmcyvk5ftB0WkJ9z6bNZ7yxrP8wIDAQAB",
+    };
+
+    /** java.util.Base64 needs API 26; CloudStream runs on API 21+. */
+    static byte[] decodeBase64(String s) {
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        int buffer = 0, bits = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '=') break;
+            int v = alphabet.indexOf(c);
+            if (v < 0) continue;
+            buffer = (buffer << 6) | v;
+            bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                out.write((buffer >> bits) & 0xff);
+            }
+        }
+        return out.toByteArray();
+    }
+
+    /** Test hooks: point the session at a local fake server with its own RSA key. */
+    static String testHost;
+    static int testPort;
+    static String[] testKeys;
+
+    private final int dc;
+    private final KeyStore keys;
+    private final Log log;
+    private final int apiId;
+
+    private Socket socket;
+    private DataInputStream in;
+    private OutputStream out;
+    private Crypto.AuthKey authKey;
+    private long salt;
+    private long sessionId;
+    private int seqNo;
+    private long lastMsgId;
+    private long timeOffsetMs;
+    private boolean initDone;
+    private final List<Long> pendingAcks = new ArrayList<>();
+    private volatile boolean closed;
+
+    public MtSession(int dc, int apiId, KeyStore keys, Log log) {
+        if (dc < 1 || dc > 5) throw new IllegalArgumentException("unknown dc " + dc);
+        this.dc = dc;
+        this.apiId = apiId;
+        this.keys = keys;
+        this.log = log == null ? m -> { } : log;
+    }
+
+    public int dc() { return dc; }
+
+    public synchronized void close() {
+        closed = true;
+        closeSocket();
+    }
+
+    private void closeSocket() {
+        try { if (socket != null) socket.close(); } catch (IOException ignored) { }
+        socket = null; in = null; out = null;
+        initDone = false;
+    }
+
+    // ================================================================== transport
+
+    private void connect() throws IOException {
+        closeSocket();
+        IOException last = null;
+        String[] hosts = testHost != null ? new String[] {testHost} : DCS[dc];
+        for (String host : hosts) {
+            try {
+                Socket s = new Socket();
+                s.connect(new InetSocketAddress(host, testHost != null ? testPort : 443), 10000);
+                s.setSoTimeout(45000);
+                s.setTcpNoDelay(true);
+                socket = s;
+                in = new DataInputStream(new java.io.BufferedInputStream(s.getInputStream(), 65536));
+                out = s.getOutputStream();
+                out.write(new byte[] {(byte) 0xee, (byte) 0xee, (byte) 0xee, (byte) 0xee});
+                out.flush();
+                log.d("connected to dc" + dc + " " + host);
+                return;
+            } catch (IOException e) {
+                last = e;
+                log.d("dc" + dc + " " + host + " failed: " + e.getMessage());
+                closeSocket();
+            }
+        }
+        throw last != null ? last : new IOException("no address for dc " + dc);
+    }
+
+    private void writePacket(byte[] payload) throws IOException {
+        byte[] frame = new byte[4 + payload.length];
+        int n = payload.length;
+        frame[0] = (byte) n; frame[1] = (byte) (n >> 8); frame[2] = (byte) (n >> 16); frame[3] = (byte) (n >> 24);
+        System.arraycopy(payload, 0, frame, 4, n);
+        out.write(frame);
+        out.flush();
+    }
+
+    private byte[] readPacket() throws IOException {
+        byte[] hdr = new byte[4];
+        in.readFully(hdr);
+        int n = (hdr[0] & 0xff) | ((hdr[1] & 0xff) << 8) | ((hdr[2] & 0xff) << 16) | ((hdr[3] & 0xff) << 24);
+        if (n == 4) {
+            byte[] code = new byte[4];
+            in.readFully(code);
+            int c = (code[0] & 0xff) | ((code[1] & 0xff) << 8) | ((code[2] & 0xff) << 16) | ((code[3] & 0xff) << 24);
+            throw new TransportError(c);
+        }
+        if (n <= 0 || n > 16 * 1024 * 1024) throw new IOException("bad packet length " + n);
+        byte[] data = new byte[n];
+        in.readFully(data);
+        return data;
+    }
+
+    /** The server answered with a bare error code instead of a packet (-404: unknown auth key, -429: flood). */
+    public static final class TransportError extends IOException {
+        public final int code;
+        TransportError(int code) { super("transport error " + code); this.code = code; }
+    }
+
+    // ================================================================== message ids
+
+    private long newMsgId() {
+        long ms = System.currentTimeMillis() + timeOffsetMs;
+        long id = ((ms / 1000L) << 32) | (((ms % 1000L) << 32) / 1000L);
+        id &= ~3L;
+        if (id <= lastMsgId) id = lastMsgId + 4;
+        lastMsgId = id;
+        return id;
+    }
+
+    private int nextSeq(boolean content) {
+        int s = seqNo * 2 + (content ? 1 : 0);
+        if (content) seqNo++;
+        return s;
+    }
+
+    // ================================================================== key exchange
+
+    private void exchange() throws IOException {
+        log.d("dc" + dc + ": creating authorization key");
+        byte[] nonce = Crypto.random(16);
+        Tl.Obj res = unencrypted(Tl.obj("req_pq_multi").put("nonce", nonce));
+        if (!res.is("resPQ")) throw new IOException("unexpected " + res.name + " for req_pq");
+        if (!Arrays.equals(res.bytes("nonce"), nonce)) throw new IOException("req_pq nonce mismatch");
+        byte[] serverNonce = res.bytes("server_nonce");
+        BigInteger pq = Crypto.big(res.bytes("pq"));
+        if (pq.bitLength() > 63) throw new IOException("pq too large");
+
+        Crypto.RsaKey chosen = null;
+        List<Object> fps = res.list("server_public_key_fingerprints");
+        for (String b64 : (testKeys != null ? testKeys : SERVER_KEYS)) {
+            Crypto.RsaKey k = Crypto.parsePkcs1(decodeBase64(b64));
+            for (Object fp : fps) if (fp instanceof Long && (Long) fp == k.fingerprint()) chosen = k;
+            if (chosen != null) break;
+        }
+        if (chosen == null) throw new IOException("the server offered no RSA key this app knows");
+
+        BigInteger[] pqf = Crypto.decomposePq(pq);
+        byte[] newNonce = Crypto.random(32);
+        Tl.Obj inner = Tl.obj("p_q_inner_data_dc")
+                .put("pq", res.bytes("pq")).put("p", Crypto.minimal(pqf[0])).put("q", Crypto.minimal(pqf[1]))
+                .put("nonce", nonce).put("server_nonce", serverNonce).put("new_nonce", newNonce).put("dc", dc);
+        byte[] encrypted = Crypto.rsaPad(Tl.encode(inner), chosen);
+
+        Tl.Obj dh = unencrypted(Tl.obj("req_DH_params")
+                .put("nonce", nonce).put("server_nonce", serverNonce)
+                .put("p", Crypto.minimal(pqf[0])).put("q", Crypto.minimal(pqf[1]))
+                .put("public_key_fingerprint", chosen.fingerprint()).put("encrypted_data", encrypted));
+        if (!dh.is("server_DH_params_ok")) throw new IOException("DH params refused: " + dh.name);
+        if (!Arrays.equals(dh.bytes("nonce"), nonce) || !Arrays.equals(dh.bytes("server_nonce"), serverNonce)) {
+            throw new IOException("DH params nonce mismatch");
+        }
+
+        byte[][] tk = Crypto.tempAesKeys(newNonce, serverNonce);
+        byte[] answer = Crypto.decryptExchange(dh.bytes("encrypted_answer"), tk[0], tk[1]);
+        Tl.Obj sd;
+        try {
+            sd = new Tl.Reader(answer).readObj();
+        } catch (RuntimeException e) {
+            throw new IOException("cannot read the server DH answer: " + e.getMessage());
+        }
+        if (!sd.is("server_DH_inner_data")) throw new IOException("unexpected " + sd.name + " in DH answer");
+        if (!Arrays.equals(sd.bytes("nonce"), nonce) || !Arrays.equals(sd.bytes("server_nonce"), serverNonce)) {
+            throw new IOException("DH inner nonce mismatch");
+        }
+        int g = sd.i("g");
+        BigInteger p = Crypto.big(sd.bytes("dh_prime"));
+        BigInteger ga = Crypto.big(sd.bytes("g_a"));
+        Crypto.checkDhPrime(g, p);
+        timeOffsetMs = sd.i("server_time") * 1000L - System.currentTimeMillis();
+
+        BigInteger b = Crypto.big(Crypto.random(256));
+        BigInteger gb = BigInteger.valueOf(g).modPow(b, p);
+        Crypto.checkDhParams(p, BigInteger.valueOf(g), ga, gb);
+
+        Tl.Obj clientInner = Tl.obj("client_DH_inner_data")
+                .put("nonce", nonce).put("server_nonce", serverNonce).put("retry_id", 0L).put("g_b", Crypto.minimal(gb));
+        byte[] clientEnc = Crypto.encryptExchange(Tl.encode(clientInner), tk[0], tk[1]);
+        Tl.Obj gen = unencrypted(Tl.obj("set_client_DH_params")
+                .put("nonce", nonce).put("server_nonce", serverNonce).put("encrypted_data", clientEnc));
+
+        byte[] key = Crypto.fixed(ga.modPow(b, p), 256);
+        if (!gen.is("dh_gen_ok")) throw new IOException("DH generation failed: " + gen.name);
+        byte[] expected = Crypto.slice(Crypto.sha1(Crypto.concat(newNonce, new byte[] {1}, Crypto.slice(Crypto.sha1(key), 0, 8))), 4, 20);
+        if (!Arrays.equals(expected, gen.bytes("new_nonce_hash1"))) throw new IOException("DH nonce hash mismatch");
+
+        byte[] saltBytes = Crypto.xor(Crypto.slice(newNonce, 0, 8), Crypto.slice(serverNonce, 0, 8));
+        long s = 0;
+        for (int i = 0; i < 8; i++) s |= (saltBytes[i] & 0xffL) << (8 * i);
+        salt = s;
+        authKey = new Crypto.AuthKey(key);
+        keys.saveKey(dc, key);
+        log.d("dc" + dc + ": authorization key ready");
+    }
+
+    /** One plain (unencrypted) request/response, used only by the key exchange. */
+    private Tl.Obj unencrypted(Tl.Obj req) throws IOException {
+        byte[] body = Tl.encode(req);
+        Tl.Writer w = new Tl.Writer();
+        w.writeLong(0L);
+        w.writeLong(newMsgId());
+        w.writeInt(body.length);
+        w.writeRaw(body);
+        writePacket(w.toByteArray());
+        byte[] resp = readPacket();
+        Tl.Reader r = new Tl.Reader(resp);
+        if (r.readLong() != 0L) throw new IOException("expected an unencrypted answer");
+        r.readLong();
+        int len = r.readInt();
+        if (len < 0 || len > r.remaining()) throw new IOException("bad unencrypted length");
+        return new Tl.Reader(resp, r.position(), len).readObj();
+    }
+
+    // ================================================================== encrypted calls
+
+    private void ensureReady() throws IOException {
+        if (closed) throw new IOException("session closed");
+        if (socket == null) {
+            connect();
+            initDone = false;
+            seqNo = 0;
+            pendingAcks.clear();
+            sessionId = new java.util.Random(System.nanoTime() ^ Crypto.RNG.nextLong()).nextLong();
+        }
+        if (authKey == null) {
+            byte[] saved = keys.loadKey(dc);
+            if (saved != null && saved.length == 256) {
+                authKey = new Crypto.AuthKey(saved);
+                salt = 0L; // the first bad_server_salt gives the real one
+            } else {
+                exchange();
+            }
+        }
+    }
+
+    /** True once a stored key exists for this datacenter. */
+    public synchronized boolean hasKey() {
+        return authKey != null || keys.loadKey(dc) != null;
+    }
+
+    public synchronized void forgetKey() {
+        authKey = null;
+        keys.dropKey(dc);
+        closeSocket();
+    }
+
+    private byte[] wrapInit(byte[] query) {
+        Tl.Writer w = new Tl.Writer();
+        w.writeInt(0xda9b0d0d);          // invokeWithLayer
+        w.writeInt(LAYER);
+        w.writeInt(0xc1cd5ea9);          // initConnection
+        w.writeInt(0);                   // flags
+        w.writeInt(apiId);
+        w.writeString("Android");
+        w.writeString("14");
+        w.writeString("1.0");
+        w.writeString("en");
+        w.writeString("android");
+        w.writeString("en");
+        w.writeRaw(query);
+        return w.toByteArray();
+    }
+
+    private void sendEncrypted(long msgId, int seq, byte[] body) throws IOException {
+        Tl.Writer w = new Tl.Writer();
+        w.writeLong(salt);
+        w.writeLong(sessionId);
+        w.writeLong(msgId);
+        w.writeInt(seq);
+        w.writeInt(body.length);
+        w.writeRaw(body);
+        writePacket(Crypto.encryptMessage(authKey, w.toByteArray()));
+    }
+
+    private void flushAcks() throws IOException {
+        if (pendingAcks.isEmpty()) return;
+        List<Object> ids = new ArrayList<Object>(pendingAcks);
+        pendingAcks.clear();
+        byte[] body = Tl.encode(Tl.obj("msgs_ack").put("msg_ids", ids));
+        sendEncrypted(newMsgId(), nextSeq(false), body);
+    }
+
+    /** Sends one request and returns its decoded result; throws {@link RpcException} on RPC errors. */
+    public synchronized Tl.Obj call(Tl.Obj request) throws IOException {
+        return call(Tl.encode(request));
+    }
+
+    public synchronized Tl.Obj call(byte[] queryBytes) throws IOException {
+        IOException failure = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                return callOnce(queryBytes);
+            } catch (TransportError e) {
+                if (e.code == -404) {
+                    log.d("dc" + dc + ": server does not know the auth key");
+                    forgetKey();
+                    failure = e;
+                    continue;
+                }
+                throw e;
+            } catch (IOException e) {
+                log.d("dc" + dc + ": connection problem: " + e.getMessage());
+                closeSocket();
+                failure = e;
+            }
+        }
+        throw failure;
+    }
+
+    private Tl.Obj callOnce(byte[] queryBytes) throws IOException {
+        ensureReady();
+        flushAcks();
+        byte[] body = initDone ? queryBytes : wrapInit(queryBytes);
+        long msgId = newMsgId();
+        sendEncrypted(msgId, nextSeq(true), body);
+        int resends = 0;
+        long deadline = System.currentTimeMillis() + 60000;
+        while (true) {
+            if (System.currentTimeMillis() > deadline) throw new IOException("request timed out");
+            byte[] plain;
+            try {
+                plain = Crypto.decryptMessage(authKey, readPacket());
+            } catch (IllegalStateException e) {
+                throw new IOException("bad server packet: " + e.getMessage());
+            }
+            Tl.Reader r = new Tl.Reader(plain);
+            r.readLong();                   // salt
+            long sess = r.readLong();
+            long serverMsgId = r.readLong();
+            int seq = r.readInt();
+            int len = r.readInt();
+            if (sess != sessionId || len < 0 || len > r.remaining()) continue;
+            if ((seq & 1) == 1) pendingAcks.add(serverMsgId);
+            byte[] data = Crypto.slice(plain, r.position(), r.position() + len);
+
+            Result res = new Result();
+            handle(data, serverMsgId, msgId, res);
+            if (res.resendReason != null) {
+                if (++resends > 5) throw new IOException("too many resends (" + res.resendReason + ")");
+                log.d("dc" + dc + ": resending (" + res.resendReason + ")");
+                msgId = newMsgId();
+                sendEncrypted(msgId, nextSeq(true), initDone ? queryBytes : wrapInit(queryBytes));
+                continue;
+            }
+            if (res.done) {
+                initDone = true;
+                try { flushAcks(); } catch (IOException ignored) { }
+                if (res.error != null) throw res.error;
+                return res.value;
+            }
+        }
+    }
+
+    private static final class Result {
+        boolean done;
+        Tl.Obj value;
+        RpcException error;
+        String resendReason;
+    }
+
+    private void handle(byte[] data, long serverMsgId, long ourMsgId, Result res) throws IOException {
+        if (data.length < 4) return;
+        Tl.Reader r = new Tl.Reader(data);
+        int id = r.readInt();
+        if (id == 0x73f1f8dc) { // msg_container
+            int n = r.readInt();
+            for (int i = 0; i < n; i++) {
+                long mid = r.readLong();
+                int seq = r.readInt();
+                int bytes = r.readInt();
+                byte[] inner = r.readRaw(bytes);
+                if ((seq & 1) == 1) pendingAcks.add(mid);
+                handle(inner, mid, ourMsgId, res);
+                if (res.done || res.resendReason != null) return;
+            }
+            return;
+        }
+        if (id == 0xf35c6d01) { // rpc_result
+            long req = r.readLong();
+            if (req != ourMsgId) return;
+            try {
+                Object v = r.readBoxed();
+                if (v instanceof Tl.Obj && ((Tl.Obj) v).is("rpc_error")) {
+                    Tl.Obj e = (Tl.Obj) v;
+                    res.error = new RpcException(e.i("error_code"), e.str("error_message"));
+                } else if (v instanceof Tl.Obj) {
+                    res.value = (Tl.Obj) v;
+                } else {
+                    // Bool / Vector results: wrap so the caller always gets an Obj
+                    res.value = Tl.obj("value").put("value", v);
+                }
+            } catch (RuntimeException e) {
+                res.error = new RpcException(-1, "UNREADABLE_RESPONSE " + e.getMessage());
+            }
+            res.done = true;
+            return;
+        }
+        Tl.Obj m;
+        try {
+            m = new Tl.Reader(data).readObj();
+        } catch (RuntimeException e) {
+            return; // an update this build does not understand; nothing waits on it
+        }
+        switch (m.name) {
+            case "new_session_created":
+                salt = m.l("server_salt");
+                break;
+            case "bad_server_salt":
+                salt = m.l("new_server_salt");
+                if (m.l("bad_msg_id") == ourMsgId) res.resendReason = "new server salt";
+                break;
+            case "bad_msg_notification": {
+                int code = m.i("error_code");
+                if (code == 16 || code == 17) {
+                    timeOffsetMs = (serverMsgId >> 32) * 1000L - System.currentTimeMillis();
+                    lastMsgId = 0;
+                }
+                if (m.l("bad_msg_id") == ourMsgId) {
+                    if (code == 16 || code == 17 || code == 32 || code == 33 || code == 48) {
+                        if (code == 32) seqNo += 64;
+                        if (code == 33) seqNo = Math.max(0, seqNo - 16);
+                        res.resendReason = "bad_msg_notification " + code;
+                    } else {
+                        throw new IOException("bad_msg_notification " + code);
+                    }
+                }
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    /** Server time as the connection sees it, seconds. */
+    public synchronized long serverTimeSeconds() {
+        return (System.currentTimeMillis() + timeOffsetMs) / 1000L;
+    }
+}

@@ -101,7 +101,23 @@ object SettingsScreen {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 1))
     }
 
-    private fun toast(c: Context, text: String) = main.post { Toast.makeText(c, text, Toast.LENGTH_LONG).show() }
+    /** A line at the top of the dialog that keeps the last message on screen (a toast is gone in seconds). */
+    @Volatile private var live: TextView? = null
+
+    private fun toast(c: Context, text: String) = main.post {
+        live?.let { it.text = text; it.visibility = View.VISIBLE }
+        Toast.makeText(c, text, Toast.LENGTH_LONG).show()
+    }
+
+    /** Errors get a dialog of their own so they cannot be missed. */
+    private fun fail(c: Context, text: String) = main.post {
+        live?.let { it.text = text; it.visibility = View.VISIBLE }
+        try {
+            AlertDialog.Builder(c).setTitle("Telegram Music").setMessage(text).setPositiveButton("OK", null).show()
+        } catch (e: Throwable) {
+            Toast.makeText(c, text, Toast.LENGTH_LONG).show()
+        }
+    }
 
     /** Runs [work] off the main thread, then [done] on it. Errors become a toast. */
     private fun <T> background(c: Context, work: () -> T, done: (T) -> Unit) {
@@ -112,8 +128,12 @@ object SettingsScreen {
             } catch (e: TelegramClient.NeedPassword) {
                 main.post { toast(c, "Two-step password needed") }
             } catch (e: Throwable) {
-                Diag.log("ui", "error: ${e.message}")
-                toast(c, e.message ?: e.toString())
+                Diag.log("ui", "error: ${e.javaClass.simpleName}: ${e.message}")
+                val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                val hint = if (e is java.io.IOException)
+                    "\n\nCould not reach Telegram. Use \"Test connection\" in section 1 to see which addresses this network allows."
+                else ""
+                fail(c, reason + hint)
             }
         }.start()
     }
@@ -170,13 +190,32 @@ object SettingsScreen {
             setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 24))
         }
         val scroll = ScrollView(context).apply { addView(root) }
-        val dialog = AlertDialog.Builder(context).setTitle("Telegram Music").setView(scroll)
+        val liveView = TextView(context).apply {
+            setTextColor(accent(context)); textSize = 13.5f
+            setPadding(dp(context, 18), dp(context, 8), dp(context, 18), dp(context, 4))
+            visibility = View.GONE
+        }
+        live = liveView
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(liveView)
+            addView(scroll)
+        }
+        val dialog = AlertDialog.Builder(context).setTitle("Telegram Music").setView(container)
             .setPositiveButton("Close", null).create()
 
         lateinit var render: () -> Unit
 
         fun sectionAccount() {
             root.addView(title(context, "1. Telegram account"))
+            root.addView(button(context, "Test connection to Telegram") {
+                toast(context, "Testing the connection…")
+                background(context, { TgSession.probe() }) { report ->
+                    live?.let { it.text = report.substringBefore("\n"); it.visibility = View.VISIBLE }
+                    AlertDialog.Builder(context).setTitle("Connection test").setMessage(report)
+                        .setPositiveButton("Close", null).show()
+                }
+            })
             if (TgSession.isLoggedIn()) {
                 root.addView(status(context, "Signed in: ${TgSession.userLabel()}", true))
                 root.addView(button(context, "Sign out") {

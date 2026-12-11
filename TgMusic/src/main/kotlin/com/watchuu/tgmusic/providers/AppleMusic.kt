@@ -108,8 +108,24 @@ object AppleMusic : MusicProvider {
         return out
     }
 
-    override suspend fun track(id: String): Track? =
-        get("/lookup?id=$id&country=$COUNTRY")?.array("results")?.objects()?.firstNotNullOfOrNull { trackOf(it) }
+    override suspend fun track(id: String): Track? {
+        val found = try {
+            get("/lookup?id=$id&country=$COUNTRY")?.array("results")?.objects()?.firstNotNullOfOrNull { trackOf(it) }
+        } catch (e: Throwable) {
+            Diag.log("apple", "lookup $id failed: ${e.javaClass.simpleName}: ${e.message}")
+            null
+        }
+        if (found != null) return found
+        // Apple's links work with any name in the middle, so the id alone is enough to send to a bot.
+        Diag.log("apple", "lookup $id found nothing; using the id alone")
+        return Track(
+            provider = this.id,
+            id = id,
+            title = "Apple Music song $id",
+            artists = emptyList(),
+            webUrl = "https://music.apple.com/$COUNTRY/song/song/$id",
+        )
+    }
 
     override suspend fun album(id: String): Album? {
         val rows = get("/lookup?id=$id&entity=song&country=$COUNTRY")?.array("results")?.objects()?.toList() ?: return null

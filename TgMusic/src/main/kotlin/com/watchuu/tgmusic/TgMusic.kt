@@ -42,7 +42,7 @@ import org.json.JSONObject
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 2")
+        Diag.log("plugin", "load, version 3")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }
@@ -109,7 +109,14 @@ class TgMusicProvider : MainAPI() {
         return out.ifEmpty { null }
     }
 
-    override suspend fun load(url: String): LoadResponse? {
+    override suspend fun load(url: String): LoadResponse? = try {
+        loadInner(url).also { if (it == null) Diag.log("load", "nothing found for $url") }
+    } catch (e: Throwable) {
+        Diag.log("load", "$url failed: ${e.javaClass.simpleName}: ${e.message}")
+        throw e
+    }
+
+    private suspend fun loadInner(url: String): LoadResponse? {
         val parsed = Links.parse(url) ?: return null
         val provider = Catalogues.byId(parsed.provider) ?: return null
         return when (parsed.kind) {

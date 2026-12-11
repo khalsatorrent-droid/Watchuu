@@ -37,6 +37,37 @@ object TgSession {
         return c
     }
 
+    /**
+     * Checks which Telegram addresses and ports this network lets through, so a sign-in that cannot
+     * connect can be told apart from one that is refused. Blocking; run it off the main thread.
+     */
+    fun probe(): String {
+        val targets = listOf("DC2" to "149.154.167.51", "DC4" to "149.154.167.91", "DC5" to "91.108.56.130", "web" to "149.154.167.99")
+        val ports = intArrayOf(443, 80, 88, 5222)
+        val lines = java.util.concurrent.ConcurrentHashMap<String, String>()
+        val threads = ArrayList<Thread>()
+        for ((name, host) in targets) for (port in ports) {
+            val t = Thread {
+                val t0 = System.currentTimeMillis()
+                val verdict = try {
+                    java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), 4000) }
+                    "open"
+                } catch (e: Throwable) {
+                    "blocked (${e.javaClass.simpleName})"
+                }
+                lines["$name $host:$port"] = "$verdict ${System.currentTimeMillis() - t0}ms"
+            }
+            threads.add(t); t.start()
+        }
+        threads.forEach { it.join(6000) }
+        val out = lines.toSortedMap().entries.joinToString("\n") { "${it.key}  ${it.value}" }
+        Diag.log("tg", "connection test:\n$out")
+        val open = lines.values.count { it.startsWith("open") }
+        val head = if (open == 0) "Telegram looks blocked on this network (no address answered). Try another network, Wi-Fi or a VPN."
+        else "$open of ${lines.size} Telegram addresses answered."
+        return "$head\n\n$out"
+    }
+
     private val cache = ConcurrentHashMap<String, Pair<Long, TelegramClient.FileInfo>>()
     private const val CACHE_MS = 20 * 60 * 1000L
 

@@ -34,10 +34,17 @@ object Links {
 
     class Parsed(val provider: String, val kind: String, val id: String)
 
+    /** Drops whatever the app put in front of the tgmusic:// link (it adds mainUrl to such links). */
+    fun clean(url: String): String {
+        val at = url.indexOf("tgmusic://")
+        return if (at > 0) url.substring(at) else url
+    }
+
     fun parse(url: String): Parsed? {
         val prefix = "tgmusic://"
-        if (!url.startsWith(prefix)) return null
-        val rest = url.removePrefix(prefix).trimEnd('/')
+        val link = clean(url)
+        if (!link.startsWith(prefix)) return null
+        val rest = link.removePrefix(prefix).trimEnd('/')
         val parts = rest.split("/")
         if (parts.size < 3) return null
         val id = parts.drop(2).joinToString("/")

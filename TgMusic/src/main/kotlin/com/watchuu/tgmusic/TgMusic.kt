@@ -42,7 +42,7 @@ import org.json.JSONObject
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 6")
+        Diag.log("plugin", "load, version 7")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }
@@ -127,7 +127,9 @@ class TgMusicProvider : MainAPI() {
         throw e
     }
 
-    private suspend fun loadInner(url: String): LoadResponse? {
+    private suspend fun loadInner(rawUrl: String): LoadResponse? {
+        // CloudStream puts mainUrl in front of links that are not http(s): "https://telegram.org/tgmusic://…"
+        val url = Links.clean(rawUrl)
         val parsed = Links.parse(url) ?: return null
         if (parsed.provider == "error") {
             return newTvSeriesLoadResponse("Search failed", url, TvType.Music, emptyList()) {

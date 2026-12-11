@@ -137,7 +137,7 @@ class Javct : MainAPI() {
             this.duration = duration
             this.tags = tags
             this.recommendations = recommendations
-            addActors(actors)
+            this.actors = actors.map { ActorData(it) }
         }
     }
 

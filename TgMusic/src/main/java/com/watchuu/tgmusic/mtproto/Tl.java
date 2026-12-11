@@ -282,19 +282,40 @@ public final class Tl {
         return Character.isLowerCase(ch) && !t.equals("true");
     }
 
+    /**
+     * gzip_packed carries a real gzip file (1f 8b header, deflate body, crc trailer). v7 fed it to a
+     * zlib Inflater, which rejects the gzip header, so every answer Telegram compressed (the
+     * bot's user record, message lists) failed with "inflate failed" and nothing was sent.
+     */
     public static byte[] inflate(byte[] data) {
         try {
-            Inflater inf = new Inflater();
-            inf.setInput(data);
-            ByteArrayOutputStream out = new ByteArrayOutputStream(data.length * 4);
-            byte[] tmp = new byte[8192];
-            while (!inf.finished()) {
-                int n = inf.inflate(tmp);
-                if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break;
-                out.write(tmp, 0, n);
+            if (data.length >= 2 && (data[0] & 0xff) == 0x1f && (data[1] & 0xff) == 0x8b) {
+                java.util.zip.GZIPInputStream in = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(data));
+                ByteArrayOutputStream out = new ByteArrayOutputStream(data.length * 4);
+                byte[] tmp = new byte[8192];
+                int n;
+                while ((n = in.read(tmp)) > 0) out.write(tmp, 0, n);
+                in.close();
+                return out.toByteArray();
             }
-            inf.end();
-            return out.toByteArray();
+            // not gzip: zlib first, then raw deflate
+            for (boolean raw : new boolean[]{false, true}) {
+                try {
+                    Inflater inf = new Inflater(raw);
+                    inf.setInput(data);
+                    ByteArrayOutputStream out = new ByteArrayOutputStream(data.length * 4);
+                    byte[] tmp = new byte[8192];
+                    while (!inf.finished()) {
+                        int n = inf.inflate(tmp);
+                        if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break;
+                        out.write(tmp, 0, n);
+                    }
+                    inf.end();
+                    if (out.size() > 0) return out.toByteArray();
+                } catch (java.util.zip.DataFormatException ignored) {
+                }
+            }
+            throw new java.io.IOException("not gzip, zlib or deflate data");
         } catch (Exception e) {
             throw new IllegalStateException("TL: gzip_packed inflate failed", e);
         }

@@ -42,7 +42,7 @@ import org.json.JSONObject
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 7")
+        Diag.log("plugin", "load, version 8")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }
@@ -144,7 +144,7 @@ class TgMusicProvider : MainAPI() {
                     this.name = track.title
                     this.posterUrl = track.cover
                     this.episode = 1
-                    this.runTime = ((track.durationMs ?: 0L) / 1000L).toInt()
+                    this.runTime = track.durationMs?.let { ((it + 30_000L) / 60_000L).toInt().coerceAtLeast(1) }
                 }, false)
                 newTvSeriesLoadResponse(track.title, url, TvType.Music, listOf(episode)) {
                     this.posterUrl = track.cover
@@ -164,7 +164,7 @@ class TgMusicProvider : MainAPI() {
                         this.name = "${index + 1}. ${track.title}"
                         this.posterUrl = track.cover ?: album.cover
                         this.episode = index + 1
-                        this.runTime = ((track.durationMs ?: 0L) / 1000L).toInt()
+                        this.runTime = track.durationMs?.let { ((it + 30_000L) / 60_000L).toInt().coerceAtLeast(1) }
                     }, false)
                 }
                 newTvSeriesLoadResponse(album.title, url, TvType.Music, episodes) {
@@ -180,7 +180,7 @@ class TgMusicProvider : MainAPI() {
                         this.name = track.title
                         this.posterUrl = track.cover ?: artist.image
                         this.episode = index + 1
-                        this.runTime = ((track.durationMs ?: 0L) / 1000L).toInt()
+                        this.runTime = track.durationMs?.let { ((it + 30_000L) / 60_000L).toInt().coerceAtLeast(1) }
                     }, false)
                 }
                 newTvSeriesLoadResponse(artist.name, url, TvType.Music, episodes) {

@@ -42,7 +42,7 @@ import org.json.JSONObject
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 4")
+        Diag.log("plugin", "load, version 5")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }
@@ -56,7 +56,7 @@ class TgMusicProvider : MainAPI() {
     override var name = "Telegram Music"
     override var mainUrl = "https://telegram.org"
     override val supportedTypes = setOf(TvType.Music, TvType.Others)
-    override val hasQuickSearch = false
+    override val hasQuickSearch = true
     override val hasMainPage = true
 
     private val hitCache = java.util.concurrent.ConcurrentHashMap<String, Hit>()
@@ -75,6 +75,8 @@ class TgMusicProvider : MainAPI() {
         "workout" to "Workout",
     )
 
+    @Volatile private var lastSearchError: String? = null
+
     private suspend fun searchAll(query: String, limit: Int): List<Hit> = coroutineScope {
         Catalogues.enabled().filter { it.canCatalogue }.map { provider ->
             async(Dispatchers.IO) {
@@ -82,6 +84,7 @@ class TgMusicProvider : MainAPI() {
                     provider.search(query, limit)
                 } catch (e: Throwable) {
                     Diag.log("search", "${provider.id} failed: ${e.message}")
+                    lastSearchError = "${provider.label}: ${e.message}"
                     emptyList()
                 }
             }
@@ -100,13 +103,21 @@ class TgMusicProvider : MainAPI() {
         return newHomePageResponse(HomePageList(request.name, out, false), hasNext = false)
     }
 
+    override suspend fun quickSearch(query: String): List<SearchResponse>? = search(query)
+
     override suspend fun search(query: String): List<SearchResponse>? {
         val seen = HashSet<String>()
         val out = ArrayList<SearchResponse>()
+        lastSearchError = null
         for (hit in searchAll(query, 20)) {
             if (seen.add("${hit.kind}|${hit.title.lowercase()}|${hit.subtitle?.lowercase()}")) out.add(searchResponseFor(hit))
         }
-        return out.ifEmpty { null }
+        if (out.isEmpty()) {
+            val why = lastSearchError ?: return null
+            // Say why instead of showing an empty page.
+            return listOf(newMovieSearchResponse("Search failed: $why", "tgmusic://error/track/0", TvType.Music, false))
+        }
+        return out
     }
 
     override suspend fun load(url: String): LoadResponse? = try {
@@ -118,6 +129,11 @@ class TgMusicProvider : MainAPI() {
 
     private suspend fun loadInner(url: String): LoadResponse? {
         val parsed = Links.parse(url) ?: return null
+        if (parsed.provider == "error") {
+            return newTvSeriesLoadResponse("Search failed", url, TvType.Music, emptyList()) {
+                this.plot = "The catalogue could not be reached. Check your internet connection, then open the extension settings > Log."
+            }
+        }
         val provider = Catalogues.byId(parsed.provider) ?: return null
         return when (parsed.kind) {
             "track" -> {
@@ -133,6 +149,8 @@ class TgMusicProvider : MainAPI() {
                     this.plot = buildString {
                         append(track.artistLine)
                         track.albumName?.let { append(" — $it") }
+                        track.year?.let { append(" ($it)") }
+                        append("\nMetadata: Apple Music catalogue. Audio: your Telegram bot.")
                     }
                     this.year = track.year
                 }

@@ -9,11 +9,17 @@ object Catalogues {
 
     private fun key(id: String) = "catalogue.$id"
 
-    fun isEnabled(id: String): Boolean = Creds.get(key(id)) != "off"
+    /** Apple Music is the metadata catalogue and is on unless switched off; the others are opt-in. */
+    fun isEnabled(id: String): Boolean = when (Creds.get(key(id))) {
+        "on" -> true
+        "off" -> false
+        else -> id == "apple"
+    }
 
-    fun setEnabled(id: String, on: Boolean) = Creds.set(key(id), if (on) null else "off")
+    fun setEnabled(id: String, on: Boolean) = Creds.set(key(id), if (on) "on" else "off")
 
-    fun enabled(): List<MusicProvider> = all.filter { isEnabled(it.id) }
+    fun enabled(): List<MusicProvider> =
+        all.filter { isEnabled(it.id) }.ifEmpty { listOf(AppleMusic) }
 
     fun byId(id: String): MusicProvider? = all.firstOrNull { it.id == id }
 }

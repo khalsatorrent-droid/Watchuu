@@ -32,12 +32,22 @@ object AppleMusic : MusicProvider {
     private const val COUNTRY = "in"
 
     private fun get(path: String): JSONObject? {
-        val res = Http.get("$API$path", mapOf("Accept" to "application/json"))
-        if (!res.ok) {
-            Diag.log("apple", "$path HTTP ${res.code}")
-            return null
+        var last = ""
+        for (attempt in 1..2) {
+            try {
+                val res = Http.get("$API$path", mapOf("Accept" to "application/json"))
+                if (res.ok) {
+                    jsonOrNull(res.body)?.let { return it }
+                    last = "not JSON: ${res.body.take(80)}"
+                } else {
+                    last = "HTTP ${res.code}"
+                }
+            } catch (e: Throwable) {
+                last = "${e.javaClass.simpleName}: ${e.message}"
+            }
         }
-        return jsonOrNull(res.body)
+        Diag.log("apple", "$path failed ($last)")
+        throw java.io.IOException("Apple Music catalogue unreachable ($last)")
     }
 
     private fun slug(text: String): String {
@@ -110,7 +120,7 @@ object AppleMusic : MusicProvider {
 
     override suspend fun track(id: String): Track? {
         val found = try {
-            get("/lookup?id=$id&country=$COUNTRY")?.array("results")?.objects()?.firstNotNullOfOrNull { trackOf(it) }
+            get("/lookup?id=$id&country=$COUNTRY&entity=song")?.array("results")?.objects()?.firstNotNullOfOrNull { trackOf(it) }
         } catch (e: Throwable) {
             Diag.log("apple", "lookup $id failed: ${e.javaClass.simpleName}: ${e.message}")
             null

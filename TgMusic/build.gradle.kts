@@ -3,7 +3,7 @@ dependencies {
 }
 
 // use an integer for version numbers
-version = 5
+version = 6
 
 cloudstream {
     language = "en"

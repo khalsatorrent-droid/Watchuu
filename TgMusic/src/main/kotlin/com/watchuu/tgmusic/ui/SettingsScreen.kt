@@ -118,6 +118,51 @@ object SettingsScreen {
         }.start()
     }
 
+    /**
+     * Entry point from the plugin's gear button. Dialogs need an activity, so one is used when the
+     * caller handed over anything else, and a failure is shown on screen and logged instead of
+     * leaving a button that does nothing.
+     */
+    fun open(context: Context) {
+        val host: Context = (context as? android.app.Activity)
+            ?: runCatching { com.lagradost.cloudstream3.CommonActivity.activity }.getOrNull()
+            ?: context
+        try {
+            show(host)
+        } catch (t: Throwable) {
+            Diag.log("ui", "settings failed to open: ${t.javaClass.simpleName}: ${t.message}")
+            val detail = buildString {
+                append(t.javaClass.simpleName).append(": ").append(t.message ?: "no message")
+                t.stackTrace.take(6).forEach { append("\n  at ").append(it) }
+                t.cause?.let { append("\nCaused by ").append(it.javaClass.simpleName).append(": ").append(it.message) }
+            }
+            main.post {
+                try {
+                    AlertDialog.Builder(host).setTitle("Telegram Music")
+                        .setMessage("Settings could not open.\n\n$detail")
+                        .setPositiveButton("Close", null)
+                        .setNeutralButton("Copy") { _, _ ->
+                            val cm = host.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("TgMusic error", detail))
+                        }.show()
+                } catch (e: Throwable) {
+                    Toast.makeText(host, "Telegram Music settings: ${t.message ?: t.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    /** Builds one section; a failure in it is logged and shown as a line instead of killing the screen. */
+    private fun guarded(context: Context, root: LinearLayout, name: String, build: () -> Unit) {
+        try {
+            build()
+        } catch (t: Throwable) {
+            Diag.log("ui", "section $name failed: ${t.javaClass.simpleName}: ${t.message}")
+            root.addView(title(context, name))
+            root.addView(status(context, "Could not load this section: ${t.message ?: t.javaClass.simpleName}", false))
+        }
+    }
+
     fun show(context: Context) {
         Creds.init(context)
         val root = LinearLayout(context).apply {
@@ -265,10 +310,10 @@ object SettingsScreen {
 
         render = {
             root.removeAllViews()
-            sectionAccount()
-            sectionBots()
-            sectionCatalogues()
-            sectionLog()
+            guarded(context, root, "1. Telegram account") { sectionAccount() }
+            guarded(context, root, "2. Bots") { sectionBots() }
+            guarded(context, root, "3. Catalogues") { sectionCatalogues() }
+            guarded(context, root, "4. Log") { sectionLog() }
         }
         render()
         dialog.show()

@@ -135,14 +135,43 @@ public final class MtSession {
 
     // ================================================================== transport
 
+    /**
+     * Ports tried against one datacentre, in order. Some networks filter 443 to Telegram while 80, 88
+     * or 5222 still answer (the same retry Telegram Desktop and MadelineProto do), and the web
+     * frontends serve MTProto on 443 too, so they are the last resort.
+     */
+    private static final int[] PORTS = {443, 80, 88, 5222};
+    private static final String[] FALLBACK_HOSTS = {"149.154.167.99", "149.154.175.209", "149.154.170.96"};
+    /** The host:port that last worked for a datacentre, tried first next time. */
+    private static final java.util.Map<Integer, String> LAST_GOOD = new java.util.concurrent.ConcurrentHashMap<>();
+
     private void connect() throws IOException {
         closeSocket();
         IOException last = null;
-        String[] hosts = testHost != null ? new String[] {testHost} : DCS[dc];
-        for (String host : hosts) {
+        List<String[]> candidates = new ArrayList<>();
+        if (testHost != null) {
+            candidates.add(new String[] {testHost, String.valueOf(testPort)});
+        } else {
+            String good = LAST_GOOD.get(dc);
+            if (good != null) {
+                int c = good.lastIndexOf(':');
+                candidates.add(new String[] {good.substring(0, c), good.substring(c + 1)});
+            }
+            for (int port : PORTS) {
+                for (String host : DCS[dc]) candidates.add(new String[] {host, String.valueOf(port)});
+            }
+            for (String host : FALLBACK_HOSTS) candidates.add(new String[] {host, "443"});
+        }
+        int attempt = 0;
+        for (String[] cand : candidates) {
+            String host = cand[0];
+            int port = Integer.parseInt(cand[1]);
+            if (closed) break;
             try {
                 Socket s = new Socket();
-                s.connect(new InetSocketAddress(host, testHost != null ? testPort : 443), 10000);
+                // the first try gets the full ten seconds, later ones fail faster so a filtered network
+                // does not hold the caller for minutes
+                s.connect(new InetSocketAddress(host, port), attempt++ == 0 ? 10000 : 5000);
                 s.setSoTimeout(45000);
                 s.setTcpNoDelay(true);
                 socket = s;
@@ -150,11 +179,12 @@ public final class MtSession {
                 out = s.getOutputStream();
                 out.write(new byte[] {(byte) 0xee, (byte) 0xee, (byte) 0xee, (byte) 0xee});
                 out.flush();
-                log.d("connected to dc" + dc + " " + host);
+                if (testHost == null) LAST_GOOD.put(dc, host + ":" + port);
+                log.d("connected to dc" + dc + " " + host + ":" + port);
                 return;
             } catch (IOException e) {
                 last = e;
-                log.d("dc" + dc + " " + host + " failed: " + e.getMessage());
+                log.d("dc" + dc + " " + host + ":" + port + " failed: " + e.getMessage());
                 closeSocket();
             }
         }

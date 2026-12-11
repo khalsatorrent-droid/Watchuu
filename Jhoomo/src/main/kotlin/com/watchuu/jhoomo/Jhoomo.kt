@@ -72,9 +72,19 @@ class JhoomoProvider : MainAPI() {
     private val saavn = JioSaavn
     private val hitCache = java.util.concurrent.ConcurrentHashMap<String, Hit>()
 
+    /**
+     * "Title - Artist". The CNCVerse bridge matches songs by name, so the artist has to be part of
+     * the name it sees, or two songs with the same title cannot be told apart.
+     */
+    private fun withArtist(title: String, artists: String?): String {
+        val names = artists?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.take(3)?.joinToString(", ")
+        return if (names.isNullOrEmpty() || names == "Unknown artist" || title.contains(names, ignoreCase = true)) title else "$title - $names"
+    }
+
     private fun card(hit: Hit): SearchResponse {
         hitCache[hit.url] = hit
-        return newMovieSearchResponse(hit.title, hit.url, TvType.Music, false) { posterUrl = hit.cover }
+        val shown = if (hit.kind == Hit.Kind.TRACK) withArtist(hit.title, hit.subtitle) else hit.title
+        return newMovieSearchResponse(shown, hit.url, TvType.Music, false) { posterUrl = hit.cover }
     }
 
     override val mainPage = mainPageOf(
@@ -111,12 +121,12 @@ class JhoomoProvider : MainAPI() {
             "track" -> {
                 val track = runCatching { saavn.track(parsed.id) }.getOrNull() ?: hitCache[url]?.track ?: return null
                 val episode = newEpisode(episodeData(track), {
-                    this.name = track.title
+                    this.name = withArtist(track.title, track.artistLine)
                     this.posterUrl = track.cover
                     this.episode = 1
                     this.runTime = ((track.durationMs ?: 0L) / 1000L).toInt()
                 }, false)
-                newTvSeriesLoadResponse(track.title, url, TvType.Music, listOf(episode)) {
+                newTvSeriesLoadResponse(withArtist(track.title, track.artistLine), url, TvType.Music, listOf(episode)) {
                     this.posterUrl = track.cover
                     this.plot = buildString { append(track.artistLine); track.albumName?.let { append(" — $it") } }
                     this.year = track.year
@@ -126,7 +136,7 @@ class JhoomoProvider : MainAPI() {
                 val album = runCatching { saavn.album(parsed.id) }.getOrNull() ?: hitCache[url]?.album ?: return null
                 val episodes = album.tracks.mapIndexed { i, track ->
                     newEpisode(episodeData(track), {
-                        this.name = "${i + 1}. ${track.title}"
+                        this.name = "${i + 1}. ${withArtist(track.title, track.artistLine)}"
                         this.posterUrl = track.cover ?: album.cover
                         this.episode = i + 1
                         this.runTime = ((track.durationMs ?: 0L) / 1000L).toInt()
@@ -142,7 +152,7 @@ class JhoomoProvider : MainAPI() {
                 val artist = runCatching { saavn.artist(parsed.id) }.getOrNull() ?: hitCache[url]?.artist ?: return null
                 val episodes = artist.topTracks.mapIndexed { i, track ->
                     newEpisode(episodeData(track), {
-                        this.name = track.title
+                        this.name = withArtist(track.title, track.artistLine)
                         this.posterUrl = track.cover ?: artist.image
                         this.episode = i + 1
                         this.runTime = ((track.durationMs ?: 0L) / 1000L).toInt()

@@ -20,14 +20,14 @@ import org.json.JSONObject
  * answers 403/empty from Indian networks, so search showed nothing.
  *
  * Its job here is the song link: many Telegram music bots take an Apple Music link such as
- * https://music.apple.com/in/song/attention/1293229677 and answer with the audio file, so the web
+ * https://music.apple.com/au/song/attention/1293229677 and answer with the audio file, so the web
  * address handed to the bot is built in exactly that form.
  */
 internal object ITunesSearch {
     private const val id = "apple"
 
     private const val API = "https://itunes.apple.com"
-    private const val COUNTRY = "in"
+    private const val COUNTRY = "au"
 
     private fun get(path: String): JSONObject? {
         var last = ""

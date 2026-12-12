@@ -41,7 +41,7 @@ object LinkResolver {
         if (isApple(own)) return own
         val key = "ap|${title.lowercase()}|${artist.lowercase()}"
         cache[key]?.let { return it }
-        val res = Http.get("https://itunes.apple.com/search?media=music&entity=song&limit=5&country=in&term=${enc("$title $artist".trim())}")
+        val res = Http.get("https://itunes.apple.com/search?media=music&entity=song&limit=5&country=au&term=${enc("$title $artist".trim())}")
         if (!res.ok) {
             Diag.log("link", "Apple lookup HTTP ${res.code}")
             return null
@@ -55,7 +55,7 @@ object LinkResolver {
             if (o.optString("trackName").equals(title, true)) { chosen = o; break }
         }
         val o = chosen ?: return null
-        val url = "https://music.apple.com/in/song/${slug(o.optString("trackName", title))}/${o.optLong("trackId")}"
+        val url = "https://music.apple.com/au/song/${slug(o.optString("trackName", title))}/${o.optLong("trackId")}"
         cache[key] = url
         return url
     }

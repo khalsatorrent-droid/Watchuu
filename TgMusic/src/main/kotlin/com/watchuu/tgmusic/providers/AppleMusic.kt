@@ -27,7 +27,7 @@ import java.net.URLEncoder
  *              songs/<id> · artists/<id>?include=albums&views=top-songs
  *  3. link     the song link the Telegram bot gets: https://music.apple.com/<sf>/song/<slug>/<id>
  *
- * The storefront is India ("in"), the one your log used. If amp-api cannot be reached the old
+ * The storefront is Australia ("au"). If amp-api cannot be reached the old
  * iTunes Search API is tried, so search never goes completely empty.
  */
 object AppleMusic : MusicProvider {
@@ -46,7 +46,7 @@ object AppleMusic : MusicProvider {
     )
 
     private fun storefront(): String =
-        (Creds.get("apple.storefront", "in") ?: "in").trim().lowercase().takeIf { Regex("^[a-z]{2}$").matches(it) } ?: "in"
+        (Creds.get("apple.storefront", "au") ?: "au").trim().lowercase().takeIf { Regex("^[a-z]{2}$").matches(it) } ?: "au"
 
     override fun statusDetail(): String = if (token != null) "ready (web player token)" else "ready"
 

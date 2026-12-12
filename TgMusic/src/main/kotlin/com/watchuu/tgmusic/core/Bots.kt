@@ -6,14 +6,17 @@ import org.json.JSONObject
 /**
  * A Telegram bot the user added. [template] is the message sent to it; {url} is the song's page
  * on its catalogue, {title} and {artist} are the song's name. [button] is the text of an inline
- * button to press when the bot answers with a menu instead of a file (empty: press none).
+ * button to press when the bot answers with a menu instead of a file (empty: press none, "*": press the first one).
+ * [waitSeconds] is how long to wait for the file before the next bot in the list is tried.
  */
 data class Bot(
     val username: String,
     val enabled: Boolean = true,
     val template: String = "{url}",
     val button: String = "",
-    val waitSeconds: Int = 90,
+    val waitSeconds: Int = 8,
+    /** What the bot is given: own = the song's page on its own catalogue, spotify, apple, either = Spotify or Apple link, search = title and artist. */
+    val mode: String = "own",
 ) {
     val handle: String get() = "@" + username.trimStart('@')
 }
@@ -21,8 +24,20 @@ data class Bot(
 object Bots {
     private const val KEY = "bots"
     private const val ACTIVE = "bots.active"
+    private const val SEEDED = "bots.seeded"
+
+    /** The bots built in; added on first use and again from settings. */
+    val builtIn: List<Bot> = listOf(
+        Bot("applemusicdw_bot", mode = "either"),
+        Bot("MusicsHunter", template = "{title} {artist}", button = "*", mode = "search"),
+        Bot("DeezLoadApp", mode = "spotify"),
+    )
 
     fun all(): List<Bot> {
+        if (Creds.get(KEY) == null && Creds.get(SEEDED) == null) {
+            Creds.set(SEEDED, "1")
+            save(builtIn)
+        }
         val raw = Creds.get(KEY) ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
@@ -35,7 +50,8 @@ object Bots {
                     enabled = o.optBoolean("on", true),
                     template = o.optString("t", "{url}").ifBlank { "{url}" },
                     button = o.optString("b", ""),
-                    waitSeconds = o.optInt("w", 90).coerceIn(10, 300),
+                    waitSeconds = o.optInt("w", 8).coerceIn(3, 300),
+                    mode = o.optString("m", "own").ifBlank { "own" },
                 )
             }
         }.getOrDefault(emptyList())
@@ -46,7 +62,7 @@ object Bots {
         for (b in list) {
             arr.put(
                 JSONObject().put("u", b.username).put("on", b.enabled).put("t", b.template)
-                    .put("b", b.button).put("w", b.waitSeconds)
+                    .put("b", b.button).put("w", b.waitSeconds).put("m", b.mode)
             )
         }
         Creds.set(KEY, if (list.isEmpty()) null else arr.toString())
@@ -69,11 +85,25 @@ object Bots {
 
     fun setActive(username: String?) = Creds.set(ACTIVE, username)
 
-    /** The bot to try first, then every other enabled bot. */
-    fun order(): List<Bot> {
-        val enabled = all().filter { it.enabled }
-        val active = activeUsername()
-        return enabled.sortedByDescending { it.username.equals(active, true) }
+    /** Enabled bots in the order the user arranged them: the first is tried first. */
+    fun order(): List<Bot> = all().filter { it.enabled }
+
+    /** Moves a bot one place up (delta -1) or down (+1) in the list. */
+    fun move(username: String, delta: Int) {
+        val list = all().toMutableList()
+        val i = list.indexOfFirst { it.username.equals(username, true) }
+        val j = i + delta
+        if (i < 0 || j < 0 || j >= list.size) return
+        val b = list.removeAt(i)
+        list.add(j, b)
+        save(list)
+    }
+
+    /** Adds back any built-in bot that is missing from the list. */
+    fun restoreBuiltIn() {
+        val list = all().toMutableList()
+        for (b in builtIn) if (list.none { it.username.equals(b.username, true) }) list.add(b)
+        save(list)
     }
 
     fun fallbackToOthers(): Boolean = Creds.get("bots.fallback") != "off"

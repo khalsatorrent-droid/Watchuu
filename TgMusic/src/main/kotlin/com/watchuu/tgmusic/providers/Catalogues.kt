@@ -5,7 +5,7 @@ import com.watchuu.tgmusic.core.MusicProvider
 
 /** The catalogues songs can be searched in. Each can be switched on or off in settings. */
 object Catalogues {
-    val all: List<MusicProvider> = listOf(JioSaavn, Deezer, AppleMusic, SoundCloud, YtMusic)
+    val all: List<MusicProvider> = listOf(JioSaavn, Deezer, AppleMusic, Spotify, SoundCloud, YtMusic)
 
     private fun key(id: String) = "catalogue.$id"
 

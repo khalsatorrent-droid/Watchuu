@@ -28,6 +28,7 @@ import com.watchuu.tgmusic.core.Links
 import com.watchuu.tgmusic.core.Track
 import com.watchuu.tgmusic.core.jsonOrNull
 import com.watchuu.tgmusic.providers.Catalogues
+import com.watchuu.tgmusic.providers.LinkResolver
 import com.watchuu.tgmusic.tg.FileServer
 import com.watchuu.tgmusic.tg.TgSession
 import com.watchuu.tgmusic.ui.SettingsScreen
@@ -227,7 +228,14 @@ class TgMusicProvider : MainAPI() {
         }
 
         for (bot in bots) {
-            val message = Bots.message(bot, url, title, artist)
+            val link = try {
+                withContext(Dispatchers.IO) { LinkResolver.forMode(bot.mode, title, artist, url) }
+            } catch (e: Throwable) { null }
+            if (bot.mode != "search" && bot.mode != "own" && link == null) {
+                Diag.log("links", "${bot.handle}: no ${bot.mode} link found for $title")
+                continue
+            }
+            val message = Bots.message(bot, link, title, artist)
             val file = try {
                 withContext(Dispatchers.IO) { TgSession.fetchFile(bot, message) }
             } catch (e: Throwable) {

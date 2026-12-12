@@ -280,28 +280,29 @@ object SettingsScreen {
                 body(
                     context,
                     "Add the Telegram bots that download music. When you play a song, its link is sent to the " +
-                        "bot and the audio file it sends back is played. The bot marked ✓ is tried first."
+                        "bot and the audio file it sends back is played. Bots are tried from the top; the next one is tried " +
+                        "only if a bot sends no file in its wait time. Use ▲ ▼ to change the order."
                 )
             )
             val bots = Bots.all()
             if (bots.isEmpty()) root.addView(status(context, "No bots yet.", false))
-            val active = Bots.activeUsername()
-            for (bot in bots) {
-                val mark = if (bot.username.equals(active, true)) "✓ " else ""
+            for ((n, bot) in bots.withIndex()) {
                 val state = if (bot.enabled) "" else "  (off)"
                 val label = TextView(context).apply {
-                    text = "$mark${bot.handle}$state"
+                    text = "${n + 1}. ${bot.handle}$state\n${modeLabel(bot.mode)} · ${bot.waitSeconds}s"
                     setTextColor(primary(context)); textSize = 14.5f
                 }
                 root.addView(
                     row(
                         context, label,
-                        button(context, "Use") { Bots.setActive(bot.username); render() },
+                        button(context, "▲") { Bots.move(bot.username, -1); render() },
+                        button(context, "▼") { Bots.move(bot.username, 1); render() },
                         button(context, "Edit") { editBot(context, bot) { render() } },
-                        button(context, "Remove") { Bots.remove(bot.username); render() },
+                        button(context, "✕") { Bots.remove(bot.username); render() },
                     )
                 )
             }
+            root.addView(button(context, "Restore built-in bots") { Bots.restoreBuiltIn(); render() })
             root.addView(button(context, "Add bot") { editBot(context, null) { render() } })
             root.addView(CheckBox(context).apply {
                 text = "If the first bot fails, try the others"
@@ -379,19 +380,28 @@ object SettingsScreen {
         val name = input(context, "Bot username, e.g. @MyMusicBot", existing?.handle ?: "")
         val template = input(context, "Message to send", existing?.template ?: "{url}")
         val button = input(context, "Button to press (optional), e.g. FLAC", existing?.button ?: "")
-        val wait = input(context, "Seconds to wait for the file", (existing?.waitSeconds ?: 90).toString(), number = true)
+        val wait = input(context, "Seconds to wait for the file", (existing?.waitSeconds ?: 8).toString(), number = true)
+        var mode = existing?.mode ?: "own"
+        val modeButton = Button(context).apply {
+            text = "Gets: ${modeLabel(mode)}  (tap to change)"
+            setOnClickListener {
+                mode = MODES[(MODES.indexOf(mode) + 1) % MODES.size]
+                text = "Gets: ${modeLabel(mode)}  (tap to change)"
+            }
+        }
         val enabled = CheckBox(context).apply {
             text = "Enabled"; setTextColor(primary(context)); isChecked = existing?.enabled ?: true
         }
         val help = body(
             context,
             "Message: {url} is the song's page on its catalogue, {title} and {artist} are its name. " +
-                "Button: some bots answer with a menu; the first button containing this text is pressed."
+                "Button: some bots answer with a menu; the first button containing this text is pressed, or * for the first button. " +
+                "Wait: seconds to wait for the file before the next bot is tried (restarts after a button press)."
         )
         val form = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 20), dp(context, 8), dp(context, 20), 0)
-            listOf<View>(name, template, button, wait, enabled, help).forEach { addView(it) }
+            listOf<View>(name, modeButton, template, button, wait, enabled, help).forEach { addView(it) }
         }
         AlertDialog.Builder(context).setTitle(if (existing == null) "Add bot" else "Edit bot")
             .setView(ScrollView(context).apply { addView(form) })
@@ -408,11 +418,22 @@ object SettingsScreen {
                         enabled = enabled.isChecked,
                         template = template.text.toString().ifBlank { "{url}" },
                         button = button.text.toString().trim(),
-                        waitSeconds = wait.text.toString().toIntOrNull()?.coerceIn(10, 300) ?: 90,
+                        waitSeconds = wait.text.toString().toIntOrNull()?.coerceIn(3, 300) ?: 8,
+                        mode = mode,
                     )
                 )
                 done()
             }
             .setNegativeButton("Cancel", null).show()
+    }
+
+    private val MODES = listOf("own", "spotify", "apple", "either", "search")
+
+    private fun modeLabel(mode: String): String = when (mode) {
+        "spotify" -> "Spotify link"
+        "apple" -> "Apple Music link"
+        "either" -> "Apple or Spotify link"
+        "search" -> "song and artist name"
+        else -> "link of the song's own catalogue"
     }
 }

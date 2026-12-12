@@ -99,11 +99,11 @@ object TgSession {
         Diag.log("tg", "-> ${bot.handle}: $text")
         c.sendText(peer, text)
 
-        val deadline = System.currentTimeMillis() + bot.waitSeconds * 1000L
+        var deadline = System.currentTimeMillis() + bot.waitSeconds * 1000L
         val pressed = HashSet<Int>()
         var lastText = ""
         while (System.currentTimeMillis() < deadline) {
-            Thread.sleep(2000)
+            Thread.sleep(1000)
             val messages = c.incomingSince(peer, before, bot.username)
             for (m in messages) {
                 val file = m.file
@@ -114,11 +114,12 @@ object TgSession {
                 }
                 if (!m.text.isNullOrBlank()) lastText = m.text!!
                 if (bot.button.isNotBlank() && m.id !in pressed && m.buttons.isNotEmpty()) {
-                    val i = m.buttons.indexOfFirst { it.contains(bot.button, ignoreCase = true) }
+                    val i = if (bot.button.trim() == "*") 0 else m.buttons.indexOfFirst { it.contains(bot.button, ignoreCase = true) }
                     if (i >= 0) {
                         pressed.add(m.id)
                         Diag.log("tg", "pressing \"${m.buttons[i]}\"")
                         c.pressButton(peer, m.id, m.buttonData[i])
+                        deadline = System.currentTimeMillis() + bot.waitSeconds * 1000L
                     }
                 }
             }

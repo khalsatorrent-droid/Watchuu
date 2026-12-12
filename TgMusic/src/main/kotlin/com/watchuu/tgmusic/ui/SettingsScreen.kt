@@ -289,18 +289,26 @@ object SettingsScreen {
             for ((n, bot) in bots.withIndex()) {
                 val state = if (bot.enabled) "" else "  (off)"
                 val label = TextView(context).apply {
-                    text = "${n + 1}. ${bot.handle}$state\n${modeLabel(bot.mode)} · ${bot.waitSeconds}s"
-                    setTextColor(primary(context)); textSize = 14.5f
+                    text = "${n + 1}. ${bot.handle}$state"
+                    setTextColor(primary(context)); textSize = 15f; setTypeface(typeface, Typeface.BOLD)
                 }
-                root.addView(
-                    row(
-                        context, label,
+                val detail = TextView(context).apply {
+                    text = "Gets ${modeLabel(bot.mode)} · waits ${bot.waitSeconds}s"
+                    setTextColor(secondary(context)); textSize = 12.5f
+                }
+                val buttons = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    listOf(
                         button(context, "▲") { Bots.move(bot.username, -1); render() },
                         button(context, "▼") { Bots.move(bot.username, 1); render() },
                         button(context, "Edit") { editBot(context, bot) { render() } },
-                        button(context, "✕") { Bots.remove(bot.username); render() },
-                    )
-                )
+                        button(context, "Remove") { Bots.remove(bot.username); render() },
+                    ).forEach { addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
+                }
+                root.addView(label)
+                root.addView(detail)
+                root.addView(buttons)
+                root.addView(divider(context))
             }
             root.addView(button(context, "Restore built-in bots") { Bots.restoreBuiltIn(); render() })
             root.addView(button(context, "Add bot") { editBot(context, null) { render() } })

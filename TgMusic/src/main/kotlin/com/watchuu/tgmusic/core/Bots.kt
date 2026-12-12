@@ -25,6 +25,7 @@ object Bots {
     private const val KEY = "bots"
     private const val ACTIVE = "bots.active"
     private const val SEEDED = "bots.seeded"
+    private const val MIGRATED = "bots.migrated2"
 
     /** The bots built in; added on first use and again from settings. */
     val builtIn: List<Bot> = listOf(
@@ -37,6 +38,10 @@ object Bots {
         if (Creds.get(KEY) == null && Creds.get(SEEDED) == null) {
             Creds.set(SEEDED, "1")
             save(builtIn)
+        }
+        if (Creds.get(MIGRATED) == null && Creds.get(KEY) != null) {
+            Creds.set(MIGRATED, "1")
+            migrate()
         }
         val raw = Creds.get(KEY) ?: return emptyList()
         return runCatching {
@@ -55,6 +60,28 @@ object Bots {
                 )
             }
         }.getOrDefault(emptyList())
+    }
+
+    /** Bots saved before v2 have no input mode and a 90 s wait: give the built-in ones their new settings and add the missing ones. */
+    private fun migrate() {
+        val raw = Creds.get(KEY) ?: return
+        val old = runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        }.getOrNull() ?: return
+        val list = ArrayList<Bot>()
+        for (o in old) {
+            val name = o.optString("u").trim().trimStart('@')
+            if (name.isEmpty()) continue
+            val builtin = builtIn.firstOrNull { it.username.equals(name, true) }
+            if (builtin != null && !o.has("m")) list.add(builtin.copy(enabled = o.optBoolean("on", true)))
+            else list.add(
+                Bot(name, o.optBoolean("on", true), o.optString("t", "{url}").ifBlank { "{url}" }, o.optString("b", ""),
+                    o.optInt("w", 8).coerceIn(3, 300), o.optString("m", "own").ifBlank { "own" })
+            )
+        }
+        for (b in builtIn) if (list.none { it.username.equals(b.username, true) }) list.add(b)
+        save(list)
     }
 
     private fun save(list: List<Bot>) {

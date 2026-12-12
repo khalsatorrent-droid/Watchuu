@@ -52,12 +52,20 @@ class Javct : MainAPI() {
         return final
     }
 
+    private fun org.jsoup.nodes.Document.hasNext(cards: Int): Boolean =
+        select("ul.pagination a").any { it.text().contains("Next", true) } || (cards > 0 && select("ul.pagination").isEmpty())
+
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         val (category, sort) = request.data.split("|").let { it[0] to it.getOrElse(1) { "new-releases" } }
         val root = base(category)
-        val url = (if (page <= 1) root else "${root}pg-$page") + "?sort=$sort"
-        val items = page(url).document.toCards()
-        return newHomePageResponse(HomePageList(request.name, items, isHorizontalImages = true), hasNext = items.isNotEmpty())
+        val paged = if (page <= 1) root else "${root}pg-$page"
+        var doc = page("$paged?sort=$sort").document
+        var items = doc.toCards()
+        if (items.isEmpty() && page > 1) { // some paged addresses ignore the sort option
+            doc = page(paged).document
+            items = doc.toCards()
+        }
+        return newHomePageResponse(HomePageList(request.name, items, isHorizontalImages = true), hasNext = doc.hasNext(items.size))
     }
 
     private fun org.jsoup.nodes.Document.toCards(): List<SearchResponse> =
@@ -76,9 +84,14 @@ class Javct : MainAPI() {
         return newMovieSearchResponse(shown, href, TvType.NSFW) { this.posterUrl = fixUrlNull(poster) }
     }
 
-    override suspend fun search(query: String): List<SearchResponse> {
+    override suspend fun search(query: String): List<SearchResponse> = search(query, 1)?.items ?: emptyList()
+
+    override suspend fun search(query: String, page: Int): SearchResponseList? {
         val q = URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20")
-        return page("$mainUrl/search/$q").document.toCards()
+        if (q.isBlank()) return newSearchResponseList(emptyList(), false)
+        val doc = page("$mainUrl/search/$q" + if (page > 1) "/pg-$page" else "").document
+        val items = doc.toCards()
+        return newSearchResponseList(items, doc.hasNext(items.size))
     }
 
     private class Session(val filmId: String, var pt: String, var pk: String, val servers: List<Pair<String, String>>, val token: String, val socket: String)

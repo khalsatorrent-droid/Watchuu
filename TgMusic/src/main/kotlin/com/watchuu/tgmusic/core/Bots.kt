@@ -25,6 +25,7 @@ object Bots {
     private const val KEY = "bots"
     private const val ACTIVE = "bots.active"
     private const val RENAMED = "bots.renamed3"
+    private const val RENAMED4 = "bots.renamed4"
     private const val SEEDED = "bots.seeded"
     private const val MIGRATED = "bots.migrated2"
 
@@ -32,7 +33,7 @@ object Bots {
     val builtIn: List<Bot> = listOf(
         Bot("applemusicdw_bot", mode = "either"),
         Bot("MusicsHuntersbot", template = "{title} {artist}", button = "*", mode = "search"),
-        Bot("DeezLoadApp", mode = "spotify"),
+        Bot("deezload2bot", mode = "spotify"),
     )
 
     fun all(): List<Bot> {
@@ -48,6 +49,11 @@ object Bots {
             Creds.set(RENAMED, "1")
             // the bot's real username is MusicsHuntersbot; v10 and v11 saved it as MusicsHunter
             Creds.set(KEY, Creds.get(KEY)!!.replace("\"u\":\"MusicsHunter\"", "\"u\":\"MusicsHuntersbot\""))
+        }
+        if (Creds.get(RENAMED4) == null && Creds.get(KEY) != null) {
+            Creds.set(RENAMED4, "1")
+            // Telegram says @DeezLoadApp is not a user or bot; DeezLoad's username is deezload2bot
+            Creds.set(KEY, Creds.get(KEY)!!.replace("\"u\":\"DeezLoadApp\"", "\"u\":\"deezload2bot\""))
         }
         val raw = Creds.get(KEY) ?: return emptyList()
         return runCatching {

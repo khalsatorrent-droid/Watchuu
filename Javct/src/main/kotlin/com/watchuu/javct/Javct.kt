@@ -52,20 +52,46 @@ class Javct : MainAPI() {
         return final
     }
 
-    private fun org.jsoup.nodes.Document.hasNext(cards: Int): Boolean =
-        select("ul.pagination a").any { it.text().contains("Next", true) } || (cards > 0 && select("ul.pagination").isEmpty())
+    /** More pages exist when the site offers a "Next" link or a numbered page above the current one. */
+    private fun org.jsoup.nodes.Document.hasNext(current: Int, cards: Int): Boolean {
+        if (cards == 0) return false
+        val links = select("ul.pagination a")
+        if (links.any { it.text().contains("Next", true) }) return true
+        val highest = links.mapNotNull { Regex("""pg-(\d+)""").find(it.attr("href"))?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull()
+        return highest != null && highest > current
+    }
+
+    // how this site writes a page address for a row, learned from the pagination links of its first page
+    private val pageTemplates = ConcurrentHashMap<String, String>()
+
+    private fun org.jsoup.nodes.Document.learnTemplate(key: String) {
+        val href = select("ul.pagination a[href*=pg-2]").firstOrNull()?.absUrl("href")?.takeIf { it.isNotBlank() } ?: return
+        pageTemplates[key] = href.replace(Regex("""pg-2(?!\d)"""), "pg-{N}")
+    }
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         val (category, sort) = request.data.split("|").let { it[0] to it.getOrElse(1) { "new-releases" } }
         val root = base(category)
-        val paged = if (page <= 1) root else "${root}pg-$page"
-        var doc = page("$paged?sort=$sort").document
-        var items = doc.toCards()
-        if (items.isEmpty() && page > 1) { // some paged addresses ignore the sort option
-            doc = page(paged).document
-            items = doc.toCards()
+        val first = "$root?sort=$sort"
+        var doc: org.jsoup.nodes.Document
+        if (page <= 1) {
+            doc = page(first).document
+            doc.learnTemplate(request.data)
+        } else {
+            var template = pageTemplates[request.data]
+            if (template == null) { // the first page of this row was never opened here: read its pagination
+                page(first).document.learnTemplate(request.data)
+                template = pageTemplates[request.data]
+            }
+            val candidates = listOfNotNull(template?.replace("pg-{N}", "pg-$page"), "${root}pg-$page?sort=$sort", "${root}pg-$page").distinct()
+            doc = org.jsoup.nodes.Document("")
+            for (url in candidates) {
+                doc = page(url).document
+                if (doc.select("div.card").isNotEmpty()) break
+            }
         }
-        return newHomePageResponse(HomePageList(request.name, items, isHorizontalImages = true), hasNext = doc.hasNext(items.size))
+        val items = doc.toCards()
+        return newHomePageResponse(HomePageList(request.name, items, isHorizontalImages = true), hasNext = doc.hasNext(page, items.size))
     }
 
     private fun org.jsoup.nodes.Document.toCards(): List<SearchResponse> =
@@ -91,7 +117,7 @@ class Javct : MainAPI() {
         if (q.isBlank()) return newSearchResponseList(emptyList(), false)
         val doc = page("$mainUrl/search/$q" + if (page > 1) "/pg-$page" else "").document
         val items = doc.toCards()
-        return newSearchResponseList(items, doc.hasNext(items.size))
+        return newSearchResponseList(items, doc.hasNext(page, items.size))
     }
 
     private class Session(val filmId: String, var pt: String, var pk: String, val servers: List<Pair<String, String>>, val token: String, val socket: String)

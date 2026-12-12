@@ -260,7 +260,7 @@ object Spotify : MusicProvider {
         return out
     }
 
-    override suspend fun homeTracks(query: String, limit: Int): List<Hit> =
+    suspend fun homeTracks(query: String, limit: Int): List<Hit> =
         trackItems(searchRaw(query, limit.coerceIn(1, 30))).mapNotNull { trackOf(itemData(it)) }
             .map { t -> Hit(Hit.Kind.TRACK, t.title, t.artistLine, t.cover, Links.track(id, t.id), track = t) }
 

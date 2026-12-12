@@ -151,7 +151,7 @@ object TgSession {
         throw TelegramClient.TgError("${bot.handle} did not send a file within ${bot.waitSeconds}s.$hint")
     }
 
-    private const val MIN_ARTIST_MATCH = 0.5
+    private const val MIN_ARTIST_MATCH = 0.25
 
     /** Why [f] is not the requested song, or null when title and length fit (or cannot be compared). */
     private fun wrongSong(title: String, durationMs: Long, f: TelegramClient.FileInfo): String? {
@@ -159,11 +159,11 @@ object TgSession {
         val got = tokens("${f.title ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}")
         if (wanted.isNotEmpty() && got.isNotEmpty() && (wanted + got).none { t -> t.any { it.code > 0x24F } }) {
             val share = wanted.intersect(got).size.toDouble() / wanted.size
-            if (share < 0.5) return "title \"${f.title ?: f.fileName}\" does not match \"$title\""
+            if (share < 0.25) return "title \"${f.title ?: f.fileName}\" does not match \"$title\""
         }
         if (durationMs > 0 && f.duration > 0) {
             val diff = Math.abs(f.duration - durationMs / 1000.0)
-            if (diff > maxOf(8.0, durationMs / 1000.0 * 0.75)) return "length ${f.duration}s vs ${durationMs / 1000}s"
+            if (diff > maxOf(8.0, durationMs / 1000.0 * 0.06)) return "length ${f.duration}s vs ${durationMs / 1000}s"
         }
         return null
     }

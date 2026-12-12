@@ -135,6 +135,11 @@ object TgSession {
                     cache[key] = System.currentTimeMillis() to file
                     return file
                 }
+                if (file == null && LIMIT.containsMatchIn(mt)) {
+                    limitedUntil[bot.username.lowercase()] = System.currentTimeMillis() + LIMIT_COOLDOWN_MS
+                    Diag.log("tg", "<- ${bot.handle}: limit reached (${mt.take(120)}); skipping it for a while")
+                    throw TelegramClient.TgError("${bot.handle} has reached its limit: ${mt.take(120)}")
+                }
                 if (!m.text.isNullOrBlank()) lastText = m.text!!
                 if (bot.button.isNotBlank() && m.id !in pressed && m.buttons.isNotEmpty()) {
                     val i = if (bot.button.trim() == "*") 0 else m.buttons.indexOfFirst { it.contains(bot.button, ignoreCase = true) }
@@ -149,6 +154,18 @@ object TgSession {
         }
         val hint = if (lastText.isNotBlank()) " Its last message: ${lastText.take(160)}" else ""
         throw TelegramClient.TgError("${bot.handle} did not send a file within ${bot.waitSeconds}s.$hint")
+    }
+
+    private val LIMIT = Regex("limit reached|daily limit|premium users|only for premium|upgrade|quota|too many requests", RegexOption.IGNORE_CASE)
+    private const val LIMIT_COOLDOWN_MS = 6 * 60 * 60 * 1000L
+    private val limitedUntil = ConcurrentHashMap<String, Long>()
+
+    /** True while a bot that said it hit its (daily) limit should be left out. */
+    fun isLimited(bot: Bot): Boolean {
+        val until = limitedUntil[bot.username.lowercase()] ?: return false
+        if (System.currentTimeMillis() < until) return true
+        limitedUntil.remove(bot.username.lowercase())
+        return false
     }
 
     private const val MIN_ARTIST_MATCH = 0.25

@@ -9,6 +9,8 @@ class JavctPlugin : Plugin() {
     override fun load(context: Context) {
         registerMainAPI(Javct())
         registerExtractorAPI(F4Cdn())
+        registerExtractorAPI(F4Stream())
+        registerExtractorAPI(F4SPlay())
         registerExtractorAPI(RyderJet())
         registerExtractorAPI(TrailerHg())
     }

@@ -1,6 +1,7 @@
 package com.watchuu.javct
 
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.network.CloudflareKiller
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
@@ -21,10 +22,18 @@ open class HgExtractor : ExtractorApi() {
 
     override suspend fun getUrl(url: String, referer: String?): List<ExtractorLink>? {
         val origin = Regex("^(https?://[^/]+)").find(url)?.groupValues?.get(1) ?: mainUrl
-        val html = app.get(url, referer = referer ?: "https://javct.net/").text
-        val script = if (html.contains("eval(function(p,a,c,k,e")) runCatching { getAndUnpack(html) }.getOrNull() else null
-        val body = script ?: html
-        val raw = Regex("""var\s+links\s*=\s*(\{.*?\})\s*;""", RegexOption.DOT_MATCHES_ALL).find(body)?.groupValues?.get(1)
+        var body = ""
+        var raw: String? = null
+        for (attempt in 0..1) {
+            val html = runCatching {
+                if (attempt == 0) app.get(url, referer = referer ?: "https://javct.net/").text
+                else app.get(url, referer = referer ?: "https://javct.net/", interceptor = CloudflareKiller()).text
+            }.getOrNull() ?: continue
+            val script = if (html.contains("eval(function(p,a,c,k,e")) runCatching { getAndUnpack(html) }.getOrNull() else null
+            body = (script ?: "") + "\n" + html
+            raw = Regex("""var\s+links\s*=\s*(\{.*?\})\s*;""", RegexOption.DOT_MATCHES_ALL).find(body)?.groupValues?.get(1)
+            if (raw != null) break
+        }
         val out = ArrayList<ExtractorLink>()
         val headers = mapOf("Origin" to origin, "Referer" to "$origin/")
         if (raw != null) {
@@ -60,10 +69,6 @@ open class HgExtractor : ExtractorApi() {
     }
 }
 
-class F4Cdn : HgExtractor() {
-    override var name = "F4"
-    override var mainUrl = "https://f4scdn.com"
-}
 
 class RyderJet : HgExtractor() {
     override var name = "RyderJet"

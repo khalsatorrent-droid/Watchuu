@@ -190,16 +190,18 @@ class Javct : MainAPI() {
                 .ifEmpty { Regex("""https?:[^"'\s<>]+\.(?:m3u8|mp4)[^"'\s<>]*""").findAll(player).map { it.value }.toList() }
             for (raw in sources) {
                 val src = if (raw.startsWith("//")) "https:$raw" else raw
-                val ok = runCatching {
+                runCatching {
                     if (src.contains(".m3u8")) {
+                        found = true
                         callback(newExtractorLink(label, label, src, ExtractorLinkType.M3U8) {
                             this.referer = "$mainUrl/"
                             this.quality = Qualities.Unknown.value
                         })
-                        true
-                    } else loadExtractor(src, "$mainUrl/", subtitleCallback, callback)
-                }.getOrDefault(false)
-                if (ok) found = true
+                    } else {
+                        // "found" is set by the links that really arrive, not by loadExtractor's answer
+                        loadExtractor(src, "$mainUrl/", subtitleCallback) { link -> found = true; callback(link) }
+                    }
+                }
             }
         }
         return found

@@ -28,15 +28,14 @@ object Bots {
     private const val RENAMED4 = "bots.renamed4"
     private const val RENAMED5 = "bots.renamed5"
     private const val ADDED_DL = "bots.added.appledl"
-    private const val MH_SPOTIFY = "bots.mh.spotify"
+    private const val MH_SEARCH = "bots.mh.search"
     private const val SEEDED = "bots.seeded"
     private const val MIGRATED = "bots.migrated2"
 
     /** The bots built in; added on first use and again from settings. */
     val builtIn: List<Bot> = listOf(
         Bot("applemusicdw_bot", mode = "either"),
-        // takes a Spotify link directly; searching by name hits its daily search limit
-        Bot("MusicsHuntersbot", waitSeconds = 20, mode = "spotify"),
+        Bot("MusicsHuntersbot", template = "{title} {artist}", button = "*", mode = "search"),
         Bot("DeezLoadApp", mode = "spotify"),
         Bot("AppleMusic_DL_bot", mode = "tidal"),
     )
@@ -69,16 +68,15 @@ object Bots {
             Creds.set(ADDED_DL, "1")
             restoreBuiltIn()
         }
-        if (Creds.get(MH_SPOTIFY) == null && Creds.get(KEY) != null) {
-            Creds.set(MH_SPOTIFY, "1")
-            // MusicsHunters also runs from a Spotify link, which does not count against its daily search limit
-            val cur = Creds.get(KEY)!!
+        if (Creds.get(MH_SEARCH) == null && Creds.get(KEY) != null) {
+            Creds.set(MH_SEARCH, "1")
+            // v23 switched MusicsHunters to Spotify links; put it back to searching by title and artist
             runCatching {
-                val arr = JSONArray(cur)
+                val arr = JSONArray(Creds.get(KEY)!!)
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     if (o.optString("u").trim().trimStart('@').equals("MusicsHuntersbot", true)) {
-                        o.put("m", "spotify").put("t", "{url}").put("b", "").put("w", 20)
+                        o.put("m", "search").put("t", "{title} {artist}").put("b", "*").put("w", 8)
                     }
                 }
                 Creds.set(KEY, arr.toString())

@@ -52,7 +52,7 @@ import org.json.JSONObject
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 24")
+        Diag.log("plugin", "load, version 26")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }
@@ -231,8 +231,7 @@ class TgMusicProvider : MainAPI() {
             Diag.log("links", "not signed in to Telegram; open the extension settings")
             return false
         }
-        val all = Bots.order()
-        val bots = all.filterNot { TgSession.isLimited(it) }.ifEmpty { all } // all limited: try them again anyway
+        val bots = Bots.order()
         if (bots.isEmpty()) {
             Diag.log("links", "no bot added; open the extension settings")
             return false

@@ -28,13 +28,15 @@ object Bots {
     private const val RENAMED4 = "bots.renamed4"
     private const val RENAMED5 = "bots.renamed5"
     private const val ADDED_DL = "bots.added.appledl"
+    private const val MH_SPOTIFY = "bots.mh.spotify"
     private const val SEEDED = "bots.seeded"
     private const val MIGRATED = "bots.migrated2"
 
     /** The bots built in; added on first use and again from settings. */
     val builtIn: List<Bot> = listOf(
         Bot("applemusicdw_bot", mode = "either"),
-        Bot("MusicsHuntersbot", template = "{title} {artist}", button = "*", mode = "search"),
+        // takes a Spotify link directly; searching by name hits its daily search limit
+        Bot("MusicsHuntersbot", waitSeconds = 20, mode = "spotify"),
         Bot("DeezLoadApp", mode = "spotify"),
         Bot("AppleMusic_DL_bot", mode = "tidal"),
     )
@@ -66,6 +68,21 @@ object Bots {
         if (Creds.get(ADDED_DL) == null && Creds.get(KEY) != null) {
             Creds.set(ADDED_DL, "1")
             restoreBuiltIn()
+        }
+        if (Creds.get(MH_SPOTIFY) == null && Creds.get(KEY) != null) {
+            Creds.set(MH_SPOTIFY, "1")
+            // MusicsHunters also runs from a Spotify link, which does not count against its daily search limit
+            val cur = Creds.get(KEY)!!
+            runCatching {
+                val arr = JSONArray(cur)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (o.optString("u").trim().trimStart('@').equals("MusicsHuntersbot", true)) {
+                        o.put("m", "spotify").put("t", "{url}").put("b", "").put("w", 20)
+                    }
+                }
+                Creds.set(KEY, arr.toString())
+            }
         }
         val raw = Creds.get(KEY) ?: return emptyList()
         return runCatching {

@@ -24,13 +24,14 @@ data class Bot(
 object Bots {
     private const val KEY = "bots"
     private const val ACTIVE = "bots.active"
+    private const val RENAMED = "bots.renamed3"
     private const val SEEDED = "bots.seeded"
     private const val MIGRATED = "bots.migrated2"
 
     /** The bots built in; added on first use and again from settings. */
     val builtIn: List<Bot> = listOf(
         Bot("applemusicdw_bot", mode = "either"),
-        Bot("MusicsHunter", template = "{title} {artist}", button = "*", mode = "search"),
+        Bot("MusicsHuntersbot", template = "{title} {artist}", button = "*", mode = "search"),
         Bot("DeezLoadApp", mode = "spotify"),
     )
 
@@ -42,6 +43,11 @@ object Bots {
         if (Creds.get(MIGRATED) == null && Creds.get(KEY) != null) {
             Creds.set(MIGRATED, "1")
             migrate()
+        }
+        if (Creds.get(RENAMED) == null && Creds.get(KEY) != null) {
+            Creds.set(RENAMED, "1")
+            // the bot's real username is MusicsHuntersbot; v10 and v11 saved it as MusicsHunter
+            Creds.set(KEY, Creds.get(KEY)!!.replace("\"u\":\"MusicsHunter\"", "\"u\":\"MusicsHuntersbot\""))
         }
         val raw = Creds.get(KEY) ?: return emptyList()
         return runCatching {

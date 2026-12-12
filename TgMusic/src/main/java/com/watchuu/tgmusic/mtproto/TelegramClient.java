@@ -130,13 +130,29 @@ public final class TelegramClient {
         return session(dc).call(req);
     }
 
+    private final Object authLock = new Object();
+
     private void ensureAuthorizedOn(int dc) throws IOException, TgError {
-        if ("1".equals(store.get("tg.authdc" + dc)) && session(dc).hasKey()) return;
-        Tl.Obj exported = call(Tl.obj("auth.exportAuthorization").put("dc_id", dc));
-        Tl.Obj imported = session(dc).call(Tl.obj("auth.importAuthorization")
-                .put("id", exported.l("id")).put("bytes", exported.bytes("bytes")));
-        if (!imported.is("auth.authorization")) throw new TgError("could not authorize on dc" + dc);
-        store.put("tg.authdc" + dc, "1");
+        // the player asks for several ranges at once; one export/import at a time, each export is single use
+        synchronized (authLock) {
+            if ("1".equals(store.get("tg.authdc" + dc)) && session(dc).hasKey()) return;
+            for (int attempt = 0; ; attempt++) {
+                Tl.Obj exported = call(Tl.obj("auth.exportAuthorization").put("dc_id", dc));
+                try {
+                    Tl.Obj imported = session(dc).call(Tl.obj("auth.importAuthorization")
+                            .put("id", exported.l("id")).put("bytes", exported.bytes("bytes")));
+                    if (!imported.is("auth.authorization")) throw new TgError("could not authorize on dc" + dc);
+                    store.put("tg.authdc" + dc, "1");
+                    return;
+                } catch (MtSession.RpcException e) {
+                    if (attempt < 2 && "AUTH_BYTES_INVALID".equals(e.text)) {
+                        log.d("dc" + dc + ": import refused, exporting again");
+                        continue;
+                    }
+                    throw e;
+                }
+            }
+        }
     }
 
     // ================================================================== login
@@ -348,9 +364,13 @@ public final class TelegramClient {
             if (markup != null) {
                 for (Tl.Obj row : markup.objs("rows")) {
                     for (Tl.Obj b : row.objs("buttons")) {
-                        if (b.bytes("data") != null) {
+                        // layer 236 keeps the callback data in the button's "type"; older layers on the button itself
+                        byte[] data = b.bytes("data");
+                        Tl.Obj type = b.obj("type");
+                        if (data == null && type != null && type.is("inlineButtonTypeCallback")) data = type.bytes("data");
+                        if (data != null) {
                             bm.buttons.add(b.str("text"));
-                            bm.buttonData.add(b.bytes("data"));
+                            bm.buttonData.add(data);
                         }
                     }
                 }

@@ -312,11 +312,10 @@ object SettingsScreen {
             }
             root.addView(button(context, "Restore built-in bots") { Bots.restoreBuiltIn(); render() })
             root.addView(button(context, "Add bot") { editBot(context, null) { render() } })
-            root.addView(CheckBox(context).apply {
-                text = "If the first bot fails, try the others"
+            root.addView(android.widget.TextView(context).apply {
+                text = "All enabled bots are asked at once. The first lossless file that is really this song (title, artist and length checked) plays; if none is lossless, the biggest file that arrives is used."
                 setTextColor(primary(context))
-                isChecked = Bots.fallbackToOthers()
-                setOnCheckedChangeListener { _, on -> Bots.setFallback(on) }
+                setPadding(0, 12, 0, 12)
             })
         }
 

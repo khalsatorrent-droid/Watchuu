@@ -32,7 +32,16 @@ import com.watchuu.tgmusic.providers.LinkResolver
 import com.watchuu.tgmusic.tg.FileServer
 import com.watchuu.tgmusic.tg.TgSession
 import com.watchuu.tgmusic.ui.SettingsScreen
+import com.watchuu.tgmusic.core.Bot
+import com.watchuu.tgmusic.mtproto.TelegramClient
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -43,7 +52,7 @@ import org.json.JSONObject
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 19")
+        Diag.log("plugin", "load, version 20")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }
@@ -222,42 +231,69 @@ class TgMusicProvider : MainAPI() {
             Diag.log("links", "not signed in to Telegram; open the extension settings")
             return false
         }
-        val bots = Bots.order().let { if (Bots.fallbackToOthers()) it else it.take(1) }
+        val bots = Bots.order()
         if (bots.isEmpty()) {
             Diag.log("links", "no bot added; open the extension settings")
             return false
         }
 
-        for (bot in bots) {
-            val link = try {
-                withContext(Dispatchers.IO) { LinkResolver.forMode(bot.mode, title, artist, url, obj.optLong("d", 0L)) }
-            } catch (e: Throwable) { null }
-            if (bot.mode != "search" && bot.mode != "own" && link == null) {
-                Diag.log("links", "${bot.handle}: no ${bot.mode} link found for $title")
-                continue
-            }
-            val message = Bots.message(bot, link, title, artist)
-            val file = try {
-                withContext(Dispatchers.IO) { TgSession.fetchFile(bot, message, artist) }
+        val durationMs = obj.optLong("d", 0L)
+        val stop = AtomicBoolean(false)
+        val results = Channel<Pair<Bot, TelegramClient.FileInfo>?>(Channel.UNLIMITED)
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+        // every bot is asked at once; each answers with its file or with nothing
+        for (bot in bots) scope.launch {
+            var answer: Pair<Bot, TelegramClient.FileInfo>? = null
+            try {
+                val link = try { LinkResolver.forMode(bot.mode, title, artist, url, durationMs) } catch (e: Throwable) { null }
+                if (bot.mode != "search" && bot.mode != "own" && link == null) {
+                    Diag.log("links", "${bot.handle}: no ${bot.mode} link found for $title")
+                } else {
+                    val message = Bots.message(bot, link, title, artist)
+                    answer = bot to TgSession.fetchFile(bot, message, artist, title, durationMs, stop)
+                }
             } catch (e: Throwable) {
                 Diag.log("links", "${bot.handle} failed: ${e.message}")
-                continue
+            } finally {
+                results.trySend(answer)
             }
-            val label = qualityLabel(file.mime, file.fileName)
-            callback(
-                newExtractorLink(
-                    "Telegram · ${bot.handle}",
-                    "${bot.handle} · $label",
-                    FileServer.urlFor(file),
-                    ExtractorLinkType.VIDEO
-                ) {
-                    this.quality = Qualities.Unknown.value
-                }
-            )
-            return true
         }
-        return false
+
+        // the first lossless file that really is this song wins; lossy ones are kept as the fallback
+        var best: Pair<Bot, TelegramClient.FileInfo>? = null
+        var settleAt = Long.MAX_VALUE
+        var received = 0
+        while (received < bots.size) {
+            val item = if (settleAt == Long.MAX_VALUE) results.receive()
+            else withTimeoutOrNull((settleAt - System.currentTimeMillis()).coerceAtLeast(0)) { results.receive() } ?: break
+            received++
+            if (item == null) continue
+            if (TgSession.isLossless(item.second, durationMs)) { best = item; break }
+            if (best == null || item.second.size > best.second.size) best = item
+            if (settleAt == Long.MAX_VALUE) settleAt = System.currentTimeMillis() + LOSSLESS_GRACE_MS
+        }
+        stop.set(true)
+        scope.cancel()
+
+        val (bot, file) = best ?: return false
+        val label = qualityLabel(file.mime, file.fileName)
+        Diag.log("links", "playing ${bot.handle} $label ${file.size / 1024} KiB (lossless: ${TgSession.isLossless(file, durationMs)})")
+        callback(
+            newExtractorLink(
+                "Telegram · ${bot.handle}",
+                "${bot.handle} · $label",
+                FileServer.urlFor(file),
+                ExtractorLinkType.VIDEO
+            ) {
+                this.quality = Qualities.Unknown.value
+            }
+        )
+        return true
     }
+
+    /** After a lossy file arrives, how long the other bots get to deliver a lossless one. */
+    private val LOSSLESS_GRACE_MS = 15_000L
 
     private fun qualityLabel(mime: String?, fileName: String?): String {
         val ext = (fileName ?: "").substringAfterLast('.', "").uppercase()

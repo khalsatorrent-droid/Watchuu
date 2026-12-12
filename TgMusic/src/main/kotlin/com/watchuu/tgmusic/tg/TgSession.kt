@@ -83,7 +83,14 @@ object TgSession {
      * Sends [text] to [bot] and waits for the audio file it answers with. Blocking; call it off the main thread.
      * Throws with a readable message when the bot stays silent or Telegram refuses.
      */
-    fun fetchFile(bot: Bot, text: String, artist: String = ""): TelegramClient.FileInfo {
+    fun fetchFile(
+        bot: Bot,
+        text: String,
+        artist: String = "",
+        title: String = "",
+        durationMs: Long = 0L,
+        stop: java.util.concurrent.atomic.AtomicBoolean? = null,
+    ): TelegramClient.FileInfo {
         val key = bot.username.lowercase() + "|" + text + "|" + artist.lowercase()
         cache[key]?.let { (at, f) -> if (System.currentTimeMillis() - at < CACHE_MS) return f }
 
@@ -104,6 +111,7 @@ object TgSession {
         var lastText = ""
         var matchedArtist = ""
         while (System.currentTimeMillis() < deadline) {
+            if (stop?.get() == true) throw TelegramClient.TgError("${bot.handle} stopped: another bot already delivered")
             Thread.sleep(1000)
             val messages = c.incomingSince(peer, before, bot.username)
             for (m in messages) {
@@ -118,6 +126,10 @@ object TgSession {
                     if (score < MIN_ARTIST_MATCH) {
                         Diag.log("tg", "<- ${bot.handle}: rejected, artist \"$got\" does not match \"$artist\" (${(score * 100).toInt()}%)")
                         throw TelegramClient.TgError("${bot.handle} sent a different artist: $got")
+                    }
+                    wrongSong(title, durationMs, file)?.let { why ->
+                        Diag.log("tg", "<- ${bot.handle}: rejected, $why")
+                        throw TelegramClient.TgError("${bot.handle} sent a different song: $why")
                     }
                     Diag.log("tg", "<- ${bot.handle}: ${file.fileName ?: "file"} ${file.mime} ${file.size / 1024} KiB")
                     cache[key] = System.currentTimeMillis() to file
@@ -139,7 +151,32 @@ object TgSession {
         throw TelegramClient.TgError("${bot.handle} did not send a file within ${bot.waitSeconds}s.$hint")
     }
 
-    private const val MIN_ARTIST_MATCH = 0.3
+    private const val MIN_ARTIST_MATCH = 0.5
+
+    /** Why [f] is not the requested song, or null when title and length fit (or cannot be compared). */
+    private fun wrongSong(title: String, durationMs: Long, f: TelegramClient.FileInfo): String? {
+        val wanted = tokens(title.replace(Regex("[(\\[].*?[)\\]]"), " "))
+        val got = tokens("${f.title ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}")
+        if (wanted.isNotEmpty() && got.isNotEmpty() && (wanted + got).none { t -> t.any { it.code > 0x24F } }) {
+            val share = wanted.intersect(got).size.toDouble() / wanted.size
+            if (share < 0.5) return "title \"${f.title ?: f.fileName}\" does not match \"$title\""
+        }
+        if (durationMs > 0 && f.duration > 0) {
+            val diff = Math.abs(f.duration - durationMs / 1000.0)
+            if (diff > maxOf(8.0, durationMs / 1000.0 * 0.06)) return "length ${f.duration}s vs ${durationMs / 1000}s"
+        }
+        return null
+    }
+
+    /** FLAC / WAV / AIFF / ALAC. An .m4a is told apart by its bitrate: ALAC runs far above any AAC. */
+    fun isLossless(f: TelegramClient.FileInfo, durationMs: Long = 0L): Boolean {
+        val mime = (f.mime ?: "").lowercase()
+        val ext = (f.fileName ?: "").lowercase().substringAfterLast('.', "")
+        if (ext in setOf("flac", "wav", "aiff", "aif", "alac", "ape", "wv") || mime.contains("flac") || mime.contains("wav")) return true
+        if (ext in setOf("mp3", "ogg", "opus", "aac", "wma") || mime == "audio/mpeg" || mime.contains("ogg")) return false
+        val secs = if (f.duration > 0) f.duration.toDouble() else durationMs / 1000.0
+        return if (secs > 0) f.size * 8.0 / secs / 1000.0 > 600.0 else f.size > 12L * 1024 * 1024
+    }
 
     private val STOP = setOf("feat", "ft", "featuring", "and", "the", "with", "x", "vs")
 

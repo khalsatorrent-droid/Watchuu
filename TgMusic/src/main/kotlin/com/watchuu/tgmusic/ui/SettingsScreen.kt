@@ -435,12 +435,13 @@ object SettingsScreen {
             .setNegativeButton("Cancel", null).show()
     }
 
-    private val MODES = listOf("own", "spotify", "apple", "either", "search")
+    private val MODES = listOf("own", "spotify", "apple", "either", "tidal", "search")
 
     private fun modeLabel(mode: String): String = when (mode) {
         "spotify" -> "Spotify link"
         "apple" -> "Apple Music link"
         "either" -> "Apple or Spotify link"
+        "tidal" -> "TIDAL link (Apple link if the song is from Apple)"
         "search" -> "song and artist name"
         else -> "link of the song's own catalogue"
     }

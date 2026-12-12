@@ -27,6 +27,7 @@ object Bots {
     private const val RENAMED = "bots.renamed3"
     private const val RENAMED4 = "bots.renamed4"
     private const val RENAMED5 = "bots.renamed5"
+    private const val ADDED_DL = "bots.added.appledl"
     private const val SEEDED = "bots.seeded"
     private const val MIGRATED = "bots.migrated2"
 
@@ -35,6 +36,7 @@ object Bots {
         Bot("applemusicdw_bot", mode = "either"),
         Bot("MusicsHuntersbot", template = "{title} {artist}", button = "*", mode = "search"),
         Bot("DeezLoadApp", mode = "spotify"),
+        Bot("AppleMusic_DL_bot", mode = "tidal"),
     )
 
     fun all(): List<Bot> {
@@ -60,6 +62,10 @@ object Bots {
             Creds.set(RENAMED5, "1")
             // DeezLoad's profile says @DeezLoadApp, also @deezload2bot
             Creds.set(KEY, Creds.get(KEY)!!.replace("\"u\":\"deezload2bot\"", "\"u\":\"DeezLoadApp\""))
+        }
+        if (Creds.get(ADDED_DL) == null && Creds.get(KEY) != null) {
+            Creds.set(ADDED_DL, "1")
+            restoreBuiltIn()
         }
         val raw = Creds.get(KEY) ?: return emptyList()
         return runCatching {

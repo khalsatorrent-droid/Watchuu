@@ -61,7 +61,11 @@ object LinkResolver {
     }
 
     /** The text a bot in [mode] is given in place of {url}, or null when no link could be found. */
-    suspend fun forMode(mode: String, title: String, artist: String, own: String?): String? = when (mode) {
+    suspend fun forMode(mode: String, title: String, artist: String, own: String?, durationMs: Long = 0L): String? = when (mode) {
+        "tidal" -> when {
+            own != null && (own.contains("tidal.com/") || isApple(own)) -> own
+            else -> TidalMatch.find(title, artist, durationMs)
+        }
         "spotify" -> spotify(title, artist, own)
         "apple" -> apple(title, artist, own)
         "either" -> when {

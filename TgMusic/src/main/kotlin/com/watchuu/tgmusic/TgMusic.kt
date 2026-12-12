@@ -203,6 +203,7 @@ class TgMusicProvider : MainAPI() {
         .put("i", track.id)
         .put("t", track.title)
         .put("a", track.artistLine)
+        .put("d", track.durationMs ?: 0L)
         .put("u", track.webUrl ?: "")
         .toString()
 
@@ -229,7 +230,7 @@ class TgMusicProvider : MainAPI() {
 
         for (bot in bots) {
             val link = try {
-                withContext(Dispatchers.IO) { LinkResolver.forMode(bot.mode, title, artist, url) }
+                withContext(Dispatchers.IO) { LinkResolver.forMode(bot.mode, title, artist, url, obj.optLong("d", 0L)) }
             } catch (e: Throwable) { null }
             if (bot.mode != "search" && bot.mode != "own" && link == null) {
                 Diag.log("links", "${bot.handle}: no ${bot.mode} link found for $title")

@@ -52,7 +52,7 @@ import org.json.JSONObject
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 20")
+        Diag.log("plugin", "load, version 21")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }

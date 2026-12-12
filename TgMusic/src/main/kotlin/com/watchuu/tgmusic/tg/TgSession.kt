@@ -163,7 +163,7 @@ object TgSession {
         }
         if (durationMs > 0 && f.duration > 0) {
             val diff = Math.abs(f.duration - durationMs / 1000.0)
-            if (diff > maxOf(8.0, durationMs / 1000.0 * 0.06)) return "length ${f.duration}s vs ${durationMs / 1000}s"
+            if (diff > maxOf(8.0, durationMs / 1000.0 * 0.75)) return "length ${f.duration}s vs ${durationMs / 1000}s"
         }
         return null
     }

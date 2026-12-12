@@ -83,8 +83,8 @@ object TgSession {
      * Sends [text] to [bot] and waits for the audio file it answers with. Blocking; call it off the main thread.
      * Throws with a readable message when the bot stays silent or Telegram refuses.
      */
-    fun fetchFile(bot: Bot, text: String): TelegramClient.FileInfo {
-        val key = bot.username.lowercase() + "|" + text
+    fun fetchFile(bot: Bot, text: String, artist: String = ""): TelegramClient.FileInfo {
+        val key = bot.username.lowercase() + "|" + text + "|" + artist.lowercase()
         cache[key]?.let { (at, f) -> if (System.currentTimeMillis() - at < CACHE_MS) return f }
 
         val c = client()
@@ -102,12 +102,23 @@ object TgSession {
         var deadline = System.currentTimeMillis() + bot.waitSeconds * 1000L
         val pressed = HashSet<Int>()
         var lastText = ""
+        var matchedArtist = ""
         while (System.currentTimeMillis() < deadline) {
             Thread.sleep(1000)
             val messages = c.incomingSince(peer, before, bot.username)
             for (m in messages) {
                 val file = m.file
+                val mt = m.text ?: ""
+                if (mt.contains("Matched on", ignoreCase = true) && mt.contains("—")) {
+                    matchedArtist = mt.substringAfter("—").lineSequence().first().trim()
+                }
                 if (file != null && isAudio(file)) {
+                    val got = file.performer?.takeIf { it.isNotBlank() } ?: matchedArtist
+                    val score = artistMatch(artist, got)
+                    if (score < MIN_ARTIST_MATCH) {
+                        Diag.log("tg", "<- ${bot.handle}: rejected, artist \"$got\" does not match \"$artist\" (${(score * 100).toInt()}%)")
+                        throw TelegramClient.TgError("${bot.handle} sent a different artist: $got")
+                    }
                     Diag.log("tg", "<- ${bot.handle}: ${file.fileName ?: "file"} ${file.mime} ${file.size / 1024} KiB")
                     cache[key] = System.currentTimeMillis() to file
                     return file
@@ -126,5 +137,24 @@ object TgSession {
         }
         val hint = if (lastText.isNotBlank()) " Its last message: ${lastText.take(160)}" else ""
         throw TelegramClient.TgError("${bot.handle} did not send a file within ${bot.waitSeconds}s.$hint")
+    }
+
+    private const val MIN_ARTIST_MATCH = 0.3
+
+    private val STOP = setOf("feat", "ft", "featuring", "and", "the", "with", "x", "vs")
+
+    private fun tokens(s: String): Set<String> =
+        s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && it !in STOP }.toSet()
+
+    /**
+     * How much of the requested artists the delivered artist covers, 0..1: shared words over the shorter
+     * of the two lists. 1 when nothing can be compared (no artist known, or names in another script).
+     */
+    fun artistMatch(wanted: String, got: String): Double {
+        val a = tokens(wanted)
+        val b = tokens(got)
+        if (a.isEmpty() || b.isEmpty()) return 1.0
+        if ((a + b).any { t -> t.any { it.code > 0x24F } }) return 1.0
+        return a.intersect(b).size.toDouble() / minOf(a.size, b.size)
     }
 }

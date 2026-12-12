@@ -237,7 +237,7 @@ class TgMusicProvider : MainAPI() {
             }
             val message = Bots.message(bot, link, title, artist)
             val file = try {
-                withContext(Dispatchers.IO) { TgSession.fetchFile(bot, message) }
+                withContext(Dispatchers.IO) { TgSession.fetchFile(bot, message, artist) }
             } catch (e: Throwable) {
                 Diag.log("links", "${bot.handle} failed: ${e.message}")
                 continue

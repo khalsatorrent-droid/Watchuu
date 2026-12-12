@@ -273,14 +273,26 @@ public final class TelegramClient {
             }
             throw asTgError(e);
         }
+        // the peer the answer points at; a bot with several usernames may not list this one in "username"
+        long wantId = 0;
+        Tl.Obj answerPeer = res.obj("peer");
+        if (answerPeer != null && answerPeer.is("peerUser")) wantId = answerPeer.l("user_id");
+        Tl.Obj found = null;
         for (Tl.Obj u : res.objs("users")) {
-            if (u.is("user") && name.equalsIgnoreCase(u.str("username"))) {
-                Tl.Obj peer = Tl.obj("inputPeerUser").put("user_id", u.l("id")).put("access_hash", u.l("access_hash"));
-                peers.put(name.toLowerCase(), peer);
-                store.put("tg.peer." + name.toLowerCase(), u.l("id") + ":" + u.l("access_hash"));
-                return peer;
-            }
+            if (!u.is("user")) continue;
+            if (wantId != 0 && u.l("id") == wantId) { found = u; break; }
+            if (name.equalsIgnoreCase(u.str("username"))) { found = u; break; }
+            List<Tl.Obj> extra = u.objs("usernames");
+            if (extra != null) for (Tl.Obj x : extra) if (name.equalsIgnoreCase(x.str("username"))) found = u;
+            if (found != null) break;
         }
+        if (found != null) {
+            Tl.Obj peer = Tl.obj("inputPeerUser").put("user_id", found.l("id")).put("access_hash", found.l("access_hash"));
+            peers.put(name.toLowerCase(), peer);
+            store.put("tg.peer." + name.toLowerCase(), found.l("id") + ":" + found.l("access_hash"));
+            return peer;
+        }
+        log.d("resolve @" + name + ": peer=" + (answerPeer == null ? "none" : answerPeer.name) + " users=" + res.objs("users").size());
         throw new TgError("@" + name + " is not a user or bot");
     }
 
@@ -317,6 +329,8 @@ public final class TelegramClient {
         }
     }
 
+    private final java.util.Set<Integer> seenMsgs = new java.util.HashSet<>();
+
     /** Incoming messages newer than {@code afterId}, oldest first. */
     public List<BotMessage> incomingSince(Tl.Obj peer, int afterId, String botName) throws IOException, TgError {
         List<BotMessage> out = new ArrayList<>();
@@ -331,15 +345,20 @@ public final class TelegramClient {
                 if (doc != null && doc.is("document")) bm.file = fileOf(doc, bm.id, botName);
             }
             Tl.Obj markup = m.obj("reply_markup");
-            if (markup != null && markup.is("replyInlineMarkup")) {
+            if (markup != null) {
                 for (Tl.Obj row : markup.objs("rows")) {
                     for (Tl.Obj b : row.objs("buttons")) {
-                        if (b.is("keyboardButtonCallback") && b.bytes("data") != null) {
+                        if (b.bytes("data") != null) {
                             bm.buttons.add(b.str("text"));
                             bm.buttonData.add(b.bytes("data"));
                         }
                     }
                 }
+            }
+            if (!seenMsgs.contains(bm.id)) {
+                seenMsgs.add(bm.id);
+                log.d("message " + bm.id + ": " + (bm.file != null ? "file" : "text") + ", markup="
+                        + (markup == null ? "none" : markup.name) + ", buttons=" + bm.buttons);
             }
             out.add(bm);
         }

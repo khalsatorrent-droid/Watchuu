@@ -29,6 +29,7 @@ object Bots {
     private const val RENAMED5 = "bots.renamed5"
     private const val ADDED_DL = "bots.added.spotifyfree"
     private const val MH_SEARCH = "bots.mh.search"
+    private const val FIXED_SF = "bots.fixed.sf"
     private const val SEEDED = "bots.seeded"
     private const val MIGRATED = "bots.migrated2"
 
@@ -82,6 +83,16 @@ object Bots {
                     }
                 }
                 Creds.set(KEY, arr.toString())
+            }
+        }
+        if (Creds.get(FIXED_SF) == null && Creds.get(KEY) != null) {
+            Creds.set(FIXED_SF, "1")
+            // a copy added by hand before it was built in has no button to press: give it the built-in settings
+            val list = all().toMutableList()
+            val i = list.indexOfFirst { it.username.equals("SpotifyFreeDownloader_bot", true) }
+            if (i >= 0 && list[i].button.isBlank()) {
+                list[i] = builtIn.first { it.username.equals("SpotifyFreeDownloader_bot", true) }.copy(enabled = list[i].enabled)
+                save(list)
             }
         }
         val raw = Creds.get(KEY) ?: return emptyList()

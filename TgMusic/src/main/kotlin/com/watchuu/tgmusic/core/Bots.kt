@@ -14,7 +14,7 @@ data class Bot(
     val enabled: Boolean = true,
     val template: String = "{url}",
     val button: String = "",
-    val waitSeconds: Int = 8,
+    val waitSeconds: Int = 20,
     /** What the bot is given: own = the song's page on its own catalogue, spotify, apple, either = Spotify or Apple link, search = title and artist. */
     val mode: String = "own",
 ) {
@@ -29,6 +29,7 @@ object Bots {
     private const val RENAMED5 = "bots.renamed5"
     private const val ADDED_DL = "bots.added.spotifyfree"
     private const val MH_SEARCH = "bots.mh.search"
+    private const val WAIT20 = "bots.wait20"
     private const val FIXED_SF = "bots.fixed.sf"
     private const val FIXED_SF2 = "bots.fixed.sf2"
     private const val SEEDED = "bots.seeded"
@@ -106,6 +107,18 @@ object Bots {
                 save(list)
             }
         }
+        if (Creds.get(WAIT20) == null && Creds.get(KEY) != null) {
+            Creds.set(WAIT20, "1")
+            // the old default wait was 8 seconds; bring bots that still have it to the new 20
+            runCatching {
+                val arr = JSONArray(Creds.get(KEY)!!)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (o.optInt("w", 8) == 8) o.put("w", 20)
+                }
+                Creds.set(KEY, arr.toString())
+            }
+        }
         val raw = Creds.get(KEY) ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
@@ -118,7 +131,7 @@ object Bots {
                     enabled = o.optBoolean("on", true),
                     template = o.optString("t", "{url}").ifBlank { "{url}" },
                     button = o.optString("b", ""),
-                    waitSeconds = o.optInt("w", 8).coerceIn(3, 300),
+                    waitSeconds = o.optInt("w", 20).coerceIn(3, 300),
                     mode = o.optString("m", "own").ifBlank { "own" },
                 )
             }

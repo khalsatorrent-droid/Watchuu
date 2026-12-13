@@ -107,6 +107,9 @@ object TgSession {
         c.sendText(peer, text)
 
         var deadline = System.currentTimeMillis() + bot.waitSeconds * 1000L
+        // a bot that keeps working ("Searching…", then a result list) gets more time, up to this cap
+        val hardStop = System.currentTimeMillis() + maxOf(90, bot.waitSeconds) * 1000L
+        val signatures = HashMap<Int, String>()
         val pressed = HashSet<Int>()
         var lastText = ""
         var matchedArtist = ""
@@ -118,6 +121,14 @@ object TgSession {
             for (m in messages) {
                 val file = m.file
                 val mt = m.text ?: ""
+                // a message that appears or is edited (e.g. "Searching…" turning into a list of results) shows the bot is alive
+                val sig = mt + "|" + m.buttons.joinToString("|") + "|" + (file != null)
+                if (signatures.put(m.id, sig) != sig) {
+                    if (signatures.size > 1 || sig.length > 3) {
+                        Diag.log("tg", "${bot.handle}: message ${m.id} now: \"${mt.take(80).replace('\n', ' ')}\" buttons=${m.buttons.take(8)}")
+                    }
+                    deadline = minOf(maxOf(deadline, System.currentTimeMillis() + bot.waitSeconds * 1000L), hardStop)
+                }
                 if (mt.contains("Matched on", ignoreCase = true) && mt.contains("—")) {
                     matchedArtist = mt.substringAfter("—").lineSequence().first().trim()
                 }
@@ -152,7 +163,7 @@ object TgSession {
                         pressed.add(m.id)
                         Diag.log("tg", "pressing \"${m.buttons[i]}\"")
                         c.pressButton(peer, m.id, m.buttonData[i])
-                        deadline = System.currentTimeMillis() + bot.waitSeconds * 1000L
+                        deadline = minOf(System.currentTimeMillis() + bot.waitSeconds * 1000L, hardStop)
                     }
                 }
             }

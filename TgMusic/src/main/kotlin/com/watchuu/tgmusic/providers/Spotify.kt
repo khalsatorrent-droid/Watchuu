@@ -240,6 +240,36 @@ object Spotify : MusicProvider {
     private fun trackItems(s: JSONObject): List<JSONObject> =
         (s.optJSONObject("tracksV2")?.optJSONArray("items") ?: s.optJSONObject("tracks")?.optJSONArray("items"))?.objects().orEmpty()
 
+    /**
+     * A track opened from a saved link (Continue Watching, after a restart): read its public page's
+     * og: tags, "Artist · Album · Song · Year", instead of calling the signed app API.
+     */
+    override suspend fun track(id: String): Track? {
+        val res = Http.get("https://open.spotify.com/track/$id", mapOf("User-Agent" to Http.userAgent, "Accept-Language" to "en"))
+        if (!res.ok) {
+            Diag.log("spotify", "track page HTTP ${res.code}")
+            return null
+        }
+        fun meta(key: String): String? =
+            Regex("""<meta[^>]+(?:property|name)="$key"[^>]+content="([^"]*)"""").find(res.body)?.groupValues?.get(1)
+                ?.replace("&amp;", "&")?.replace("&#39;", "'")?.replace("&quot;", "\"")?.trim()?.takeIf { it.isNotEmpty() }
+        val title = meta("og:title") ?: return null
+        val parts = (meta("og:description") ?: "").split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
+        val artist = parts.firstOrNull().orEmpty()
+        val album = parts.getOrNull(1)?.takeIf { !it.equals("Song", true) }
+        return Track(
+            provider = this.id,
+            id = id,
+            title = title,
+            artists = artist.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+            albumName = album,
+            cover = meta("og:image"),
+            durationMs = meta("music:duration")?.toLongOrNull()?.times(1000),
+            year = parts.lastOrNull()?.toIntOrNull(),
+            webUrl = "https://open.spotify.com/track/$id",
+        )
+    }
+
     override suspend fun search(query: String, limit: Int): List<Hit> {
         val s = searchRaw(query, limit.coerceIn(1, 30))
         val out = ArrayList<Hit>()

@@ -306,7 +306,7 @@ class TgMusicProvider : MainAPI() {
         return deliver(bot, file, durationMs, callback)
     }
 
-    private fun deliver(bot: Bot, file: TelegramClient.FileInfo, durationMs: Long, callback: (ExtractorLink) -> Unit): Boolean {
+    private suspend fun deliver(bot: Bot, file: TelegramClient.FileInfo, durationMs: Long, callback: (ExtractorLink) -> Unit): Boolean {
         val label = qualityLabel(file.mime, file.fileName)
         Diag.log("links", "playing ${bot.handle} $label ${file.size / 1024} KiB (lossless: ${TgSession.isLossless(file, durationMs)})")
         callback(

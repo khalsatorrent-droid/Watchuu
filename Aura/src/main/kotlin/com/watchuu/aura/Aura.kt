@@ -241,7 +241,7 @@ class AuraProvider : MainAPI() {
         song.toJson().toString().toByteArray(), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
 
     private fun dec(url: String): Song? = runCatching {
-        Song.fromJson(JSONObject(String(android.util.Base64.decode(url.removePrefix("aura://s/"), android.util.Base64.URL_SAFE))))
+        Song.fromJson(JSONObject(String(android.util.Base64.decode(url.substringAfter("aura://s/"), android.util.Base64.URL_SAFE))))
     }.getOrNull()
 
     /** "Title - Artist": the CNCVerse bridge matches songs by name, so the artist is part of it. */
@@ -298,8 +298,9 @@ class AuraProvider : MainAPI() {
     override suspend fun search(query: String): List<SearchResponse>? = searchSources(query).ifEmpty { null }
 
     override suspend fun load(url: String): LoadResponse? {
-        if (url.startsWith("aura://setup/")) {
-            val message = java.net.URLDecoder.decode(url.removePrefix("aura://setup/"), "UTF-8")
+        // CloudStream puts mainUrl in front of links that are not http(s): "https://…/aura://s/…"
+        if (url.contains("aura://setup/")) {
+            val message = java.net.URLDecoder.decode(url.substringAfter("aura://setup/"), "UTF-8")
             return newTvSeriesLoadResponse("Aura Music setup", url, TvType.Music, emptyList()) { plot = message }
         }
         val song = dec(url) ?: return null
@@ -308,7 +309,7 @@ class AuraProvider : MainAPI() {
             this.name = shown
             this.posterUrl = song.image
             this.episode = 1
-            this.runTime = song.durationSec
+            this.runTime = (song.durationSec / 60).coerceAtLeast(1)
         }, false)
         return newTvSeriesLoadResponse(shown, url, TvType.Music, listOf(episode)) {
             posterUrl = song.image

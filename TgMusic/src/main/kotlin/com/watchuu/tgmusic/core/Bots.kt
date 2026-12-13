@@ -27,7 +27,7 @@ object Bots {
     private const val RENAMED = "bots.renamed3"
     private const val RENAMED4 = "bots.renamed4"
     private const val RENAMED5 = "bots.renamed5"
-    private const val ADDED_DL = "bots.added.makplay"
+    private const val ADDED_DL = "bots.added.spotifyfree"
     private const val MH_SEARCH = "bots.mh.search"
     private const val SEEDED = "bots.seeded"
     private const val MIGRATED = "bots.migrated2"
@@ -39,6 +39,7 @@ object Bots {
         Bot("DeezLoadApp", mode = "spotify"),
         Bot("AppleMusic_DL_bot", mode = "tidal"),
         Bot("MakPlayMusicBot", mode = "spotify"),
+        Bot("SpotifyFreeDownloader_bot", button = "*", mode = "tidal"),
     )
 
     fun all(): List<Bot> {

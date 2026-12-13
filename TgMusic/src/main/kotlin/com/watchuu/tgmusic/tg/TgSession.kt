@@ -121,7 +121,10 @@ object TgSession {
                     matchedArtist = mt.substringAfter("—").lineSequence().first().trim()
                 }
                 if (file != null && isAudio(file)) {
-                    val got = file.performer?.takeIf { it.isNotBlank() } ?: matchedArtist
+                    val tagged = file.performer?.takeIf { it.isNotBlank() && !it.contains("unknown", true) }
+                    // no artist tag: "FLAC • Hello — Sohyang" in the caption, or the bot's "Matched on" line
+                    val captioned = mt.substringAfterLast("—", "").lineSequence().firstOrNull()?.trim().orEmpty()
+                    val got = tagged ?: captioned.ifBlank { matchedArtist }
                     val score = artistMatch(artist, got)
                     if (score < MIN_ARTIST_MATCH) {
                         Diag.log("tg", "<- ${bot.handle}: rejected, artist \"$got\" does not match \"$artist\" (${(score * 100).toInt()}%)")
@@ -137,7 +140,7 @@ object TgSession {
                 }
                 if (!m.text.isNullOrBlank()) lastText = m.text!!
                 if (bot.button.isNotBlank() && m.id !in pressed && m.buttons.isNotEmpty()) {
-                    val i = if (bot.button.trim() == "*") 0 else m.buttons.indexOfFirst { it.contains(bot.button, ignoreCase = true) }
+                    val i = if (bot.button.trim() == "*") m.buttons.indexOfFirst { !isTab(it) } else m.buttons.indexOfFirst { it.contains(bot.button, ignoreCase = true) }
                     if (i >= 0) {
                         pressed.add(m.id)
                         Diag.log("tg", "pressing \"${m.buttons[i]}\"")
@@ -150,6 +153,11 @@ object TgSession {
         val hint = if (lastText.isNotBlank()) " Its last message: ${lastText.take(160)}" else ""
         throw TelegramClient.TgError("${bot.handle} did not send a file within ${bot.waitSeconds}s.$hint")
     }
+
+    private val TABS = setOf("tracks", "track", "albums", "album", "artists", "artist", "playlists", "playlist", "songs")
+
+    /** Result lists often start with Tracks | Albums tabs; "*" skips those and presses the first real result. */
+    private fun isTab(text: String): Boolean = text.lowercase().filter { it.isLetter() } in TABS
 
     private const val MIN_ARTIST_MATCH = 0.25
 

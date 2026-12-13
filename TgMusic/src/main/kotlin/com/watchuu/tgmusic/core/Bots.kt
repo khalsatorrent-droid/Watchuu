@@ -30,6 +30,7 @@ object Bots {
     private const val ADDED_DL = "bots.added.spotifyfree"
     private const val MH_SEARCH = "bots.mh.search"
     private const val FIXED_SF = "bots.fixed.sf"
+    private const val FIXED_SF2 = "bots.fixed.sf2"
     private const val SEEDED = "bots.seeded"
     private const val MIGRATED = "bots.migrated2"
 
@@ -91,6 +92,16 @@ object Bots {
             val list = all().toMutableList()
             val i = list.indexOfFirst { it.username.equals("SpotifyFreeDownloader_bot", true) }
             if (i >= 0 && list[i].button.isBlank()) {
+                list[i] = builtIn.first { it.username.equals("SpotifyFreeDownloader_bot", true) }.copy(enabled = list[i].enabled)
+                save(list)
+            }
+        }
+        if (Creds.get(FIXED_SF2) == null && Creds.get(KEY) != null) {
+            Creds.set(FIXED_SF2, "1")
+            // a copy added by hand may carry another button text or mode: use the built-in ones (first result, TIDAL link)
+            val list = all().toMutableList()
+            val i = list.indexOfFirst { it.username.equals("SpotifyFreeDownloader_bot", true) }
+            if (i >= 0) {
                 list[i] = builtIn.first { it.username.equals("SpotifyFreeDownloader_bot", true) }.copy(enabled = list[i].enabled)
                 save(list)
             }

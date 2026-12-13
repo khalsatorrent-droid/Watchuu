@@ -110,6 +110,7 @@ object TgSession {
         val pressed = HashSet<Int>()
         var lastText = ""
         var matchedArtist = ""
+        var lastNoButtons = -1
         while (System.currentTimeMillis() < deadline) {
             if (stop?.get() == true) throw TelegramClient.TgError("${bot.handle} stopped: another bot already delivered")
             Thread.sleep(1000)
@@ -125,6 +126,7 @@ object TgSession {
                     // no artist tag: "FLAC • Hello — Sohyang" in the caption, or the bot's "Matched on" line
                     val captioned = mt.substringAfterLast("—", "").lineSequence().firstOrNull()?.trim().orEmpty()
                     val got = tagged ?: captioned.ifBlank { matchedArtist }
+                        .ifBlank { "${file.title ?: ""} ${file.fileName?.substringBeforeLast('.') ?: ""}" }
                     val score = artistMatch(artist, got)
                     if (score < MIN_ARTIST_MATCH) {
                         Diag.log("tg", "<- ${bot.handle}: rejected, artist \"$got\" does not match \"$artist\" (${(score * 100).toInt()}%)")
@@ -139,8 +141,13 @@ object TgSession {
                     return file
                 }
                 if (!m.text.isNullOrBlank()) lastText = m.text!!
+                if (bot.button.isNotBlank() && m.id !in pressed && m.buttons.isEmpty() && m.text != null && lastNoButtons != m.id) {
+                    lastNoButtons = m.id
+                    Diag.log("tg", "${bot.handle}: message ${m.id} has no buttons to press yet")
+                }
                 if (bot.button.isNotBlank() && m.id !in pressed && m.buttons.isNotEmpty()) {
                     val i = if (bot.button.trim() == "*") m.buttons.indexOfFirst { !isTab(it) } else m.buttons.indexOfFirst { it.contains(bot.button, ignoreCase = true) }
+                    if (i < 0) Diag.log("tg", "${bot.handle}: no button to press among ${m.buttons} (setting \"${bot.button}\")")
                     if (i >= 0) {
                         pressed.add(m.id)
                         Diag.log("tg", "pressing \"${m.buttons[i]}\"")
@@ -186,7 +193,7 @@ object TgSession {
                 if (named.isEmpty() && title.isNotBlank()) continue // nothing to recognise it by
                 // a tag like "Unknown artist" says nothing: read the artist from the caption and file name instead
                 val tagged = f.performer?.takeIf { it.isNotBlank() && !it.contains("unknown", true) }
-                val who = tagged ?: "${m.text ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}"
+                val who = tagged ?: "${m.text ?: ""} ${f.title ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}"
                 if (artist.isNotBlank() && artistMatch(artist, who) < MIN_ARTIST_MATCH) {
                     if (skipped++ < 3) Diag.log("tg", "${bot.handle} history: skipped \"${f.fileName}\", artist \"$who\" vs \"$artist\"")
                     continue

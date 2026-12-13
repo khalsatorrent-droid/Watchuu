@@ -172,6 +172,7 @@ object TgSession {
         var best: TelegramClient.FileInfo? = null
         var offset = 0
         var seen = 0
+        var skipped = 0
         // newest first, up to HISTORY_FILES music files; a lossless match ends the scan at once
         while (seen < HISTORY_FILES) {
             val page = c.audioPage(peer, offset, bot.username)
@@ -183,9 +184,18 @@ object TgSession {
                 if (!isAudio(f)) continue
                 val named = tokens("${f.title ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}")
                 if (named.isEmpty() && title.isNotBlank()) continue // nothing to recognise it by
-                val who = f.performer?.takeIf { it.isNotBlank() } ?: "${m.text ?: ""} ${f.fileName ?: ""}"
-                if (artist.isNotBlank() && artistMatch(artist, who) < MIN_ARTIST_MATCH) continue
-                if (wrongSong(title, durationMs, f) != null) continue
+                // a tag like "Unknown artist" says nothing: read the artist from the caption and file name instead
+                val tagged = f.performer?.takeIf { it.isNotBlank() && !it.contains("unknown", true) }
+                val who = tagged ?: "${m.text ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}"
+                if (artist.isNotBlank() && artistMatch(artist, who) < MIN_ARTIST_MATCH) {
+                    if (skipped++ < 3) Diag.log("tg", "${bot.handle} history: skipped \"${f.fileName}\", artist \"$who\" vs \"$artist\"")
+                    continue
+                }
+                val wrong = wrongSong(title, durationMs, f)
+                if (wrong != null) {
+                    if (skipped++ < 3) Diag.log("tg", "${bot.handle} history: skipped \"${f.fileName}\", $wrong")
+                    continue
+                }
                 val cur = best
                 if (isLossless(f, durationMs)) {
                     Diag.log("tg", "<- ${bot.handle}: already has \"${f.title ?: f.fileName}\" in the chat (lossless, scanned $seen)")

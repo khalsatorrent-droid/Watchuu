@@ -40,7 +40,7 @@ object Settings {
         get() = prefs?.getString("key", "")?.trim() ?: ""
         set(v) { prefs?.edit()?.putString("key", v.trim())?.apply() }
     var sources: List<String>
-        get() = (prefs?.getString("sources", null) ?: "saavn").split(",").filter { it in SOURCES }.ifEmpty { listOf("saavn") }
+        get() = (prefs?.getString("sources", null) ?: "saavn,spotify").split(",").filter { it in SOURCES }.ifEmpty { listOf("saavn", "spotify") }
         set(v) { prefs?.edit()?.putString("sources", v.joinToString(","))?.apply() }
 }
 
@@ -97,7 +97,8 @@ class AuraPlugin : Plugin() {
         Thread {
             val msg = try {
                 val songs = kotlinx.coroutines.runBlocking { Gateway.search("test", "saavn") }
-                "Key works: ${songs.size} results"
+                val sp = kotlinx.coroutines.runBlocking { runCatching { Gateway.search("test", "spotify").size }.getOrElse { "failed: ${it.message}" } }
+                "Key works: ${songs.size} JioSaavn results, Spotify: $sp"
             } catch (e: Throwable) {
                 e.message ?: "failed"
             }
@@ -215,6 +216,10 @@ class AuraProvider : MainAPI() {
 
     // quick suggestions
     override val mainPage = mainPageOf(
+        "spotify: top hits" to "Spotify · Top hits",
+        "spotify: new releases" to "Spotify · New releases",
+        "spotify: love songs" to "Spotify · Love songs",
+        "spotify: workout" to "Spotify · Workout",
         "top hits" to "Top hits",
         "new releases" to "New releases",
         "love songs" to "Love songs",

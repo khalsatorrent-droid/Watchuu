@@ -111,8 +111,10 @@ class Song(
     val source: String, val id: String, val title: String, val artist: String, val album: String?,
     val image: String?, val durationSec: Int, val streams: Map<String, String>,
 ) {
-    fun toJson(): JSONObject = JSONObject().put("s", source).put("i", id).put("t", title).put("a", artist)
-        .put("al", album ?: "").put("im", image ?: "").put("d", durationSec).put("st", JSONObject(streams))
+    /** Stream links are long and signed; they stay out of card and episode links and are kept in [Gateway.streamCache]. */
+    fun toJson(withStreams: Boolean = false): JSONObject = JSONObject().put("s", source).put("i", id).put("t", title).put("a", artist)
+        .put("al", album ?: "").put("im", image ?: "").put("d", durationSec)
+        .apply { if (withStreams) put("st", JSONObject(streams)) }
 
     companion object {
         fun fromJson(o: JSONObject): Song {
@@ -127,6 +129,8 @@ class Song(
 class GatewayError(message: String) : Exception(message)
 
 object Gateway {
+    val streamCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+
     suspend fun search(query: String, source: String): List<Song> {
         val key = Settings.key
         if (key.isBlank()) throw GatewayError("No key yet: open the extension settings and paste the key from $BOT")
@@ -228,7 +232,12 @@ class AuraProvider : MainAPI() {
         "party" to "Party",
     )
 
-    private fun enc(song: Song) = "aura://s/" + android.util.Base64.encodeToString(
+    private fun enc(song: Song): String {
+        if (song.streams.isNotEmpty()) Gateway.streamCache[song.source + "|" + song.id] = song.streams
+        return encode(song)
+    }
+
+    private fun encode(song: Song) = "aura://s/" + android.util.Base64.encodeToString(
         song.toJson().toString().toByteArray(), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
 
     private fun dec(url: String): Song? = runCatching {
@@ -319,9 +328,12 @@ class AuraProvider : MainAPI() {
     ): Boolean {
         var song = Song.fromJson(JSONObject(data))
         if (song.streams.isEmpty()) {
-            // the card carried no stream links: look the song up again for them
+            Gateway.streamCache[song.source + "|" + song.id]?.let { song = Song(song.source, song.id, song.title, song.artist, song.album, song.image, song.durationSec, it) }
+        }
+        if (song.streams.isEmpty()) {
+            // not in the cache (the app was restarted): look the song up again for its stream links
             val again = runCatching { Gateway.search("${song.title} ${song.artist}".trim(), song.source) }.getOrDefault(emptyList())
-            again.firstOrNull { it.id == song.id }?.let { song = it }
+            (again.firstOrNull { it.id == song.id } ?: again.firstOrNull { it.title.equals(song.title, true) })?.let { song = it }
         }
         if (song.streams.isEmpty()) return false
         val key = Settings.key

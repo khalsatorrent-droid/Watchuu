@@ -350,12 +350,8 @@ public final class TelegramClient {
 
     private final java.util.Set<Integer> seenMsgs = new java.util.HashSet<>();
 
-    /** Incoming messages newer than {@code afterId}, oldest first. */
-    public List<BotMessage> incomingSince(Tl.Obj peer, int afterId, String botName) throws IOException, TgError {
-        List<BotMessage> out = new ArrayList<>();
-        for (Tl.Obj m : history(peer, 20, afterId)) {
-            if (m.flag("out") || m.i("id") <= afterId) continue;
-            BotMessage bm = new BotMessage();
+    private BotMessage parseMessage(Tl.Obj m, String botName) {
+        BotMessage bm = new BotMessage();
             bm.id = m.i("id");
             bm.text = m.str("message");
             Tl.Obj media = m.obj("media");
@@ -382,6 +378,32 @@ public final class TelegramClient {
                     }
                 }
             }
+        return bm;
+    }
+
+    /**
+     * One message fetched by its id. Bots often send a picture and edit the buttons in a moment later; this
+     * returns the message as it is now, not as an earlier listing saw it.
+     */
+    public BotMessage refetch(Tl.Obj peer, int id, String botName) throws IOException, TgError {
+        Tl.Obj res;
+        try {
+            res = call(Tl.obj("messages.getMessages").put("id", java.util.Collections.singletonList(
+                    Tl.obj("inputMessageID").put("id", id))));
+        } catch (MtSession.RpcException e) {
+            throw asTgError(e);
+        }
+        for (Tl.Obj m : res.objs("messages")) if (m.is("message") && m.i("id") == id) return parseMessage(m, botName);
+        return null;
+    }
+
+    /** Incoming messages newer than {@code afterId}, oldest first. */
+    public List<BotMessage> incomingSince(Tl.Obj peer, int afterId, String botName) throws IOException, TgError {
+        List<BotMessage> out = new ArrayList<>();
+        for (Tl.Obj m : history(peer, 20, afterId)) {
+            if (m.flag("out") || m.i("id") <= afterId) continue;
+            BotMessage bm = parseMessage(m, botName);
+            Tl.Obj markup = m.obj("reply_markup");
             if (!seenMsgs.contains(bm.id)) {
                 seenMsgs.add(bm.id);
                 log.d("message " + bm.id + ": " + (bm.file != null ? "file" : "text") + ", markup="

@@ -118,7 +118,11 @@ object TgSession {
             if (stop?.get() == true) throw TelegramClient.TgError("${bot.handle} stopped: another bot already delivered")
             Thread.sleep(1000)
             val messages = c.incomingSince(peer, before, bot.username)
-            for (m in messages) {
+            for (listed in messages) {
+                // a picture that gets its buttons edited in a moment later: read that message again by id
+                val m = if (bot.button.isNotBlank() && listed.id !in pressed && listed.buttons.isEmpty() && listed.file == null) {
+                    try { c.refetch(peer, listed.id, bot.username) } catch (e: Throwable) { null } ?: listed
+                } else listed
                 val file = m.file
                 val mt = m.text ?: ""
                 // a message that appears or is edited (e.g. "Searching…" turning into a list of results) shows the bot is alive

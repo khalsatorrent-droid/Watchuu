@@ -184,7 +184,7 @@ object TgSession {
     /** Result lists often start with Tracks | Albums tabs; "*" skips those and presses the first real result. */
     private fun isTab(text: String): Boolean = text.lowercase().filter { it.isLetter() } in TABS
 
-    private const val MIN_ARTIST_MATCH = 0.25
+    private const val MIN_ARTIST_MATCH = 0.7
 
     /**
      * A file this bot already sent earlier that is this song (same title, artist and length rules as a fresh
@@ -195,16 +195,22 @@ object TgSession {
         val c = client()
         val peer = c.resolvePeer(bot.username)
         var best: TelegramClient.FileInfo? = null
-        var offset = 0
+        val done = HashSet<Int>()
         var seen = 0
         var skipped = 0
-        // newest first, up to HISTORY_FILES music files; a lossless match ends the scan at once
-        while (seen < HISTORY_FILES) {
-            val page = c.audioPage(peer, offset, bot.username)
+        // newest first, up to HISTORY_FILES files each from the chat's music and its plain documents (a bot's FLAC
+        // often has no audio tags and is only listed among the documents); a lossless match ends the scan at once
+        for (documents in listOf(false, true)) {
+          var offset = 0
+          var seenKind = 0
+          while (seenKind < HISTORY_FILES) {
+            val page = c.audioPage(peer, offset, bot.username, documents)
             if (page.isEmpty()) break
             offset = page.minOf { it.id }
             for (m in page) {
                 val f = m.file ?: continue
+                if (!done.add(m.id)) continue
+                seenKind++
                 seen++
                 if (!isAudio(f)) continue
                 val named = tokens("${f.title ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}")
@@ -229,6 +235,7 @@ object TgSession {
                 if (cur == null || f.size > cur.size) best = f
             }
             if (page.size < 100) break
+          }
         }
         best?.let { Diag.log("tg", "<- ${bot.handle}: already has \"${it.title ?: it.fileName}\" in the chat (${it.size / 1024} KiB, scanned $seen)") }
         return best
@@ -242,7 +249,7 @@ object TgSession {
         val got = tokens("${f.title ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}")
         if (wanted.isNotEmpty() && got.isNotEmpty() && (wanted + got).none { t -> t.any { it.code > 0x24F } }) {
             val share = wanted.intersect(got).size.toDouble() / wanted.size
-            if (share < 0.25) return "title \"${f.title ?: f.fileName}\" does not match \"$title\""
+            if (share < MIN_ARTIST_MATCH) return "title \"${f.title ?: f.fileName}\" does not match \"$title\""
         }
         if (durationMs > 0 && f.duration > 0) {
             val diff = Math.abs(f.duration - durationMs / 1000.0)
@@ -271,10 +278,13 @@ object TgSession {
      * of the two lists. 1 when nothing can be compared (no artist known, or names in another script).
      */
     fun artistMatch(wanted: String, got: String): Double {
-        val a = tokens(wanted)
         val b = tokens(got)
-        if (a.isEmpty() || b.isEmpty()) return 1.0
-        if ((a + b).any { t -> t.any { it.code > 0x24F } }) return 1.0
-        return a.intersect(b).size.toDouble() / minOf(a.size, b.size)
+        if (tokens(wanted).isEmpty() || b.isEmpty()) return 1.0
+        if ((tokens(wanted) + b).any { t -> t.any { it.code > 0x24F } }) return 1.0
+        // several artists may be wanted but a file names one of them: score each name, keep the best
+        val names = wanted.split(Regex("[,;&/]|\\b(?:feat|ft|featuring|and|x|vs|with)\\b\\.?", RegexOption.IGNORE_CASE))
+            .map { tokens(it) }.filter { it.isNotEmpty() }
+        if (names.isEmpty()) return 1.0
+        return names.maxOf { n -> n.intersect(b).size.toDouble() / n.size }
     }
 }

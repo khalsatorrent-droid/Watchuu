@@ -52,7 +52,7 @@ import org.json.JSONObject
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 40")
+        Diag.log("plugin", "load, version 41")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }
@@ -261,9 +261,10 @@ class TgMusicProvider : MainAPI() {
             if (TgSession.isLossless(item.second, durationMs)) break
         }
         looks.cancel()
-        if (old != null) return deliver(old.first, old.second, durationMs, callback)
+        // a lossless file already in a chat plays at once; a lossy one is only the fallback while the bots are asked
+        if (old != null && TgSession.isLossless(old.second, durationMs)) return deliver(old.first, old.second, durationMs, callback)
 
-        // 2. nothing in the chats: ask every bot at once
+        // 2. no lossless file in the chats: ask every bot at once
         val stop = AtomicBoolean(false)
         val results = Channel<Pair<Bot, TelegramClient.FileInfo>?>(Channel.UNLIMITED)
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -287,7 +288,7 @@ class TgMusicProvider : MainAPI() {
         }
 
         // the first lossless file that really is this song wins; lossy ones are kept as the fallback
-        var best: Pair<Bot, TelegramClient.FileInfo>? = null
+        var best: Pair<Bot, TelegramClient.FileInfo>? = old
         var settleAt = Long.MAX_VALUE
         var received = 0
         while (received < bots.size) {
@@ -296,7 +297,7 @@ class TgMusicProvider : MainAPI() {
             received++
             if (item == null) continue
             if (TgSession.isLossless(item.second, durationMs)) { best = item; break }
-            if (best == null || item.second.size > best.second.size) best = item
+            if (best == null || item.second.size > best.second.size || !TgSession.isLossless(best.second, durationMs)) best = item
             if (settleAt == Long.MAX_VALUE) settleAt = System.currentTimeMillis() + LOSSLESS_GRACE_MS
         }
         stop.set(true)

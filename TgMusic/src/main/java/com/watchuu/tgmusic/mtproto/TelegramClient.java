@@ -461,10 +461,18 @@ public final class TelegramClient {
      * (0 = from the newest). The page's lowest message id is the next offset; an empty page ends the chat.
      */
     public List<BotMessage> audioPage(Tl.Obj peer, int offsetId, String botName) throws IOException, TgError {
+        return audioPage(peer, offsetId, botName, false);
+    }
+
+    /**
+     * Same, but with {@code documents} true it lists the chat's plain documents instead of its music: a bot's
+     * FLAC is often sent as a file without audio tags, which the music filter leaves out.
+     */
+    public List<BotMessage> audioPage(Tl.Obj peer, int offsetId, String botName, boolean documents) throws IOException, TgError {
         Tl.Obj res;
         try {
             res = call(Tl.obj("messages.search").put("peer", peer).put("q", "")
-                    .put("filter", Tl.obj("inputMessagesFilterMusic"))
+                    .put("filter", Tl.obj(documents ? "inputMessagesFilterDocument" : "inputMessagesFilterMusic"))
                     .put("min_date", 0).put("max_date", 0).put("offset_id", offsetId).put("add_offset", 0)
                     .put("limit", 100).put("max_id", 0).put("min_id", 0).put("hash", 0L));
         } catch (MtSession.RpcException e) {

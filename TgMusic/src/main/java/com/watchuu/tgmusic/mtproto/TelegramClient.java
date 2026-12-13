@@ -360,7 +360,7 @@ public final class TelegramClient {
                 if (doc != null && doc.is("document")) bm.file = fileOf(doc, bm.id, botName);
             }
             Tl.Obj markup = m.obj("reply_markup");
-            bm.media = media != null;
+            bm.media = media != null || m.obj("rich_message") != null;
             if (markup != null) bm.markup = markup.name;
             if (markup != null) {
                 for (Tl.Obj row : markup.objs("rows")) {
@@ -378,7 +378,48 @@ public final class TelegramClient {
                     }
                 }
             }
+        // newer bots send a "rich message" (a picture, text and a grid of buttons laid out as page blocks)
+        Tl.Obj rich = m.obj("rich_message");
+        if (rich != null) collectRichButtons(rich, bm, 0);
         return bm;
+    }
+
+    private static void collectRichButtons(Object node, BotMessage bm, int depth) {
+        if (depth > 12) return;
+        if (node instanceof List) {
+            for (Object o : (List<?>) node) collectRichButtons(o, bm, depth + 1);
+            return;
+        }
+        if (!(node instanceof Tl.Obj)) return;
+        Tl.Obj o = (Tl.Obj) node;
+        if (o.is("pageBlockButtonRow")) {
+            for (Tl.Obj b : o.objs("buttons")) {
+                Tl.Obj type = b.obj("type");
+                bm.kinds.add("rich/" + (type != null ? type.name : "?"));
+                if (type != null && type.is("inlineButtonTypeCallback") && type.bytes("data") != null) {
+                    bm.buttons.add(richText(b.get("text")).trim());
+                    bm.buttonData.add(type.bytes("data"));
+                }
+            }
+            return;
+        }
+        for (Object v : o.f.values()) {
+            if (v instanceof Tl.Obj || v instanceof List) collectRichButtons(v, bm, depth + 1);
+        }
+    }
+
+    private static String richText(Object t) {
+        if (t instanceof String) return (String) t;
+        if (t instanceof List) {
+            StringBuilder sb = new StringBuilder();
+            for (Object x : (List<?>) t) sb.append(richText(x));
+            return sb.toString();
+        }
+        if (!(t instanceof Tl.Obj)) return "";
+        Tl.Obj o = (Tl.Obj) t;
+        if (o.has("texts")) return richText(o.get("texts"));
+        if (o.get("text") != null) return richText(o.get("text"));
+        return "";
     }
 
     /**

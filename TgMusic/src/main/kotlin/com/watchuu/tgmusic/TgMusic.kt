@@ -52,7 +52,7 @@ import org.json.JSONObject
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 26")
+        Diag.log("plugin", "load, version 27")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }
@@ -238,6 +238,32 @@ class TgMusicProvider : MainAPI() {
         }
 
         val durationMs = obj.optLong("d", 0L)
+
+        // 1. songs the bots already sent us before: no request, no waiting, no daily limit used
+        val found = Channel<Pair<Bot, TelegramClient.FileInfo>?>(Channel.UNLIMITED)
+        val looks = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        for (bot in bots) looks.launch {
+            var hit: Pair<Bot, TelegramClient.FileInfo>? = null
+            try {
+                hit = TgSession.findInHistory(bot, title, artist, durationMs)?.let { bot to it }
+            } catch (e: Throwable) {
+                Diag.log("links", "${bot.handle} history: ${e.message}")
+            } finally {
+                found.trySend(hit)
+            }
+        }
+        var old: Pair<Bot, TelegramClient.FileInfo>? = null
+        for (i in 1..bots.size) {
+            val item = found.receive() ?: continue
+            if (old == null || TgSession.isLossless(item.second, durationMs) && !TgSession.isLossless(old.second, durationMs) ||
+                TgSession.isLossless(item.second, durationMs) == TgSession.isLossless(old.second, durationMs) && item.second.size > old.second.size
+            ) old = item
+            if (TgSession.isLossless(item.second, durationMs)) break
+        }
+        looks.cancel()
+        if (old != null) return deliver(old.first, old.second, durationMs, callback)
+
+        // 2. nothing in the chats: ask every bot at once
         val stop = AtomicBoolean(false)
         val results = Channel<Pair<Bot, TelegramClient.FileInfo>?>(Channel.UNLIMITED)
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -277,6 +303,10 @@ class TgMusicProvider : MainAPI() {
         scope.cancel()
 
         val (bot, file) = best ?: return false
+        return deliver(bot, file, durationMs, callback)
+    }
+
+    private fun deliver(bot: Bot, file: TelegramClient.FileInfo, durationMs: Long, callback: (ExtractorLink) -> Unit): Boolean {
         val label = qualityLabel(file.mime, file.fileName)
         Diag.log("links", "playing ${bot.handle} $label ${file.size / 1024} KiB (lossless: ${TgSession.isLossless(file, durationMs)})")
         callback(

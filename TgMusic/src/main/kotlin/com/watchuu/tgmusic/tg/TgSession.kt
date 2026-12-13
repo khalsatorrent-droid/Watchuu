@@ -153,6 +153,33 @@ object TgSession {
 
     private const val MIN_ARTIST_MATCH = 0.25
 
+    /**
+     * A file this bot already sent earlier that is this song (same title, artist and length rules as a fresh
+     * delivery, but with the title and an artist actually present in the file's tags or name). Lossless first,
+     * then the biggest. Null when the chat holds nothing that matches.
+     */
+    fun findInHistory(bot: Bot, title: String, artist: String, durationMs: Long): TelegramClient.FileInfo? {
+        val c = client()
+        val peer = c.resolvePeer(bot.username)
+        val matches = ArrayList<TelegramClient.FileInfo>()
+        for (m in c.audioHistory(peer, 100, bot.username)) {
+            val f = m.file ?: continue
+            if (!isAudio(f)) continue
+            val named = tokens("${f.title ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}")
+            if (named.isEmpty() && title.isNotBlank()) continue // nothing to recognise it by
+            val who = f.performer?.takeIf { it.isNotBlank() }
+                ?: "${m.text ?: ""} ${f.fileName ?: ""}"
+            if (artist.isNotBlank() && artistMatch(artist, who) < MIN_ARTIST_MATCH) continue
+            if (wrongSong(title, durationMs, f) != null) continue
+            matches.add(f)
+        }
+        val best = matches.sortedWith(
+            compareByDescending<TelegramClient.FileInfo> { isLossless(it, durationMs) }.thenByDescending { it.size }
+        ).firstOrNull()
+        if (best != null) Diag.log("tg", "<- ${bot.handle}: already has \"${best.title ?: best.fileName}\" in the chat (${best.size / 1024} KiB)")
+        return best
+    }
+
     /** Why [f] is not the requested song, or null when title and length fit (or cannot be compared). */
     private fun wrongSong(title: String, durationMs: Long, f: TelegramClient.FileInfo): String? {
         val wanted = tokens(title.replace(Regex("[(\\[].*?[)\\]]"), " "))

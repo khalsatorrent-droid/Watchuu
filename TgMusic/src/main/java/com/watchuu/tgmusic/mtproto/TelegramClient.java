@@ -386,6 +386,25 @@ public final class TelegramClient {
         return out;
     }
 
+    /** Audio files the bot has already sent in this chat (newest first), with fresh file references. */
+    public List<BotMessage> audioHistory(Tl.Obj peer, int limit, String botName) throws IOException, TgError {
+        List<BotMessage> out = new ArrayList<>();
+        for (Tl.Obj m : history(peer, limit, 0)) {
+            if (m.flag("out")) continue;
+            Tl.Obj media = m.obj("media");
+            if (media == null || !media.is("messageMediaDocument")) continue;
+            Tl.Obj doc = media.obj("document");
+            if (doc == null || !doc.is("document")) continue;
+            BotMessage bm = new BotMessage();
+            bm.id = m.i("id");
+            bm.text = m.str("message");
+            bm.file = fileOf(doc, bm.id, botName);
+            out.add(bm);
+        }
+        java.util.Collections.sort(out, (a, b) -> Integer.compare(b.id, a.id));
+        return out;
+    }
+
     private static FileInfo fileOf(Tl.Obj doc, int messageId, String bot) {
         FileInfo f = new FileInfo();
         f.dc = doc.i("dc_id");

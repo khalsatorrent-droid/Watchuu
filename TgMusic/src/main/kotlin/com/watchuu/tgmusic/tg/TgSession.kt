@@ -108,7 +108,7 @@ object TgSession {
 
         var deadline = System.currentTimeMillis() + bot.waitSeconds * 1000L
         // a bot that keeps working ("Searching…", then a result list) gets more time, up to this cap
-        val hardStop = System.currentTimeMillis() + maxOf(90, bot.waitSeconds) * 1000L
+        val hardStop = System.currentTimeMillis() + maxOf(150, bot.waitSeconds) * 1000L
         val signatures = HashMap<Int, String>()
         val pressed = HashSet<Int>()
         var lastText = ""
@@ -122,10 +122,10 @@ object TgSession {
                 val file = m.file
                 val mt = m.text ?: ""
                 // a message that appears or is edited (e.g. "Searching…" turning into a list of results) shows the bot is alive
-                val sig = mt + "|" + m.buttons.joinToString("|") + "|" + (file != null)
+                val sig = mt + "|" + m.buttons.joinToString("|") + "|" + (file != null) + "|" + m.markup + "|" + m.media
                 if (signatures.put(m.id, sig) != sig) {
                     if (signatures.size > 1 || sig.length > 3) {
-                        Diag.log("tg", "${bot.handle}: message ${m.id} now: \"${mt.take(80).replace('\n', ' ')}\" buttons=${m.buttons.take(8)}")
+                        Diag.log("tg", "${bot.handle}: message ${m.id} now: \"${mt.take(80).replace('\n', ' ')}\" markup=${m.markup} media=${m.media} buttons=${m.buttons.take(8)} kinds=${m.kinds.take(4)}")
                     }
                     deadline = minOf(maxOf(deadline, System.currentTimeMillis() + bot.waitSeconds * 1000L), hardStop)
                 }
@@ -155,6 +155,9 @@ object TgSession {
                 if (bot.button.isNotBlank() && m.id !in pressed && m.buttons.isEmpty() && m.text != null && lastNoButtons != m.id) {
                     lastNoButtons = m.id
                     Diag.log("tg", "${bot.handle}: message ${m.id} has no buttons to press yet")
+                    // the result list often arrives as a bare picture and gets its buttons a while later:
+                    // keep the wait open for it, once per message (the overall cap still applies)
+                    deadline = minOf(maxOf(deadline, System.currentTimeMillis() + 60_000L), hardStop)
                 }
                 if (bot.button.isNotBlank() && m.id !in pressed && m.buttons.isNotEmpty()) {
                     val i = if (bot.button.trim() == "*") m.buttons.indexOfFirst { !isTab(it) } else m.buttons.indexOfFirst { it.contains(bot.button, ignoreCase = true) }

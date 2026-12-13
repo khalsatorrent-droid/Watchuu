@@ -50,6 +50,9 @@ public final class TelegramClient {
         public FileInfo file;      // null when there is no document
         public List<String> buttons = new ArrayList<>();
         public List<byte[]> buttonData = new ArrayList<>();
+        public String markup = "none";                       // constructor of reply_markup
+        public List<String> kinds = new ArrayList<>();       // constructor of every button, for the log
+        public boolean media;                                // photo / document / anything attached
     }
 
     private final int apiId;
@@ -361,9 +364,13 @@ public final class TelegramClient {
                 if (doc != null && doc.is("document")) bm.file = fileOf(doc, bm.id, botName);
             }
             Tl.Obj markup = m.obj("reply_markup");
+            bm.media = media != null;
+            if (markup != null) bm.markup = markup.name;
             if (markup != null) {
                 for (Tl.Obj row : markup.objs("rows")) {
                     for (Tl.Obj b : row.objs("buttons")) {
+                        Tl.Obj kind = b.obj("type");
+                        bm.kinds.add(b.name + (kind != null ? "/" + kind.name : ""));
                         // layer 236 keeps the callback data in the button's "type"; older layers on the button itself
                         byte[] data = b.bytes("data");
                         Tl.Obj type = b.obj("type");

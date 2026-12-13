@@ -272,7 +272,15 @@ class AuraProvider : MainAPI() {
     }
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
-        val items = if (page <= 1) searchSources(request.data) else emptyList()
+        // an empty or failing home page makes the app show an error screen with no search icon,
+        // so a row always carries at least one card
+        val items = if (page <= 1) {
+            try {
+                searchSources(request.data).ifEmpty { listOf(setupCard("Nothing found for ${request.name}. Use search, or check the key in the extension settings.")) }
+            } catch (e: Throwable) {
+                listOf(setupCard(e.message ?: "Could not load ${request.name}"))
+            }
+        } else emptyList()
         return newHomePageResponse(HomePageList(request.name, items, false), hasNext = false)
     }
 

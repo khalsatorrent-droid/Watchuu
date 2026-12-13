@@ -386,22 +386,35 @@ public final class TelegramClient {
         return out;
     }
 
-    /** Audio files the bot has already sent in this chat (newest first), with fresh file references. */
-    public List<BotMessage> audioHistory(Tl.Obj peer, int limit, String botName) throws IOException, TgError {
+    /**
+     * One page (up to 100) of the music files in the chat, newest first, starting below {@code offsetId}
+     * (0 = from the newest). The page's lowest message id is the next offset; an empty page ends the chat.
+     */
+    public List<BotMessage> audioPage(Tl.Obj peer, int offsetId, String botName) throws IOException, TgError {
+        Tl.Obj res;
+        try {
+            res = call(Tl.obj("messages.search").put("peer", peer).put("q", "")
+                    .put("filter", Tl.obj("inputMessagesFilterMusic"))
+                    .put("min_date", 0).put("max_date", 0).put("offset_id", offsetId).put("add_offset", 0)
+                    .put("limit", 100).put("max_id", 0).put("min_id", 0).put("hash", 0L));
+        } catch (MtSession.RpcException e) {
+            throw asTgError(e);
+        }
         List<BotMessage> out = new ArrayList<>();
-        for (Tl.Obj m : history(peer, limit, 0)) {
-            if (m.flag("out")) continue;
-            Tl.Obj media = m.obj("media");
-            if (media == null || !media.is("messageMediaDocument")) continue;
-            Tl.Obj doc = media.obj("document");
-            if (doc == null || !doc.is("document")) continue;
+        for (Tl.Obj m : res.objs("messages")) {
+            if (!m.is("message")) continue;
             BotMessage bm = new BotMessage();
             bm.id = m.i("id");
             bm.text = m.str("message");
-            bm.file = fileOf(doc, bm.id, botName);
+            if (m.flag("out")) { out.add(bm); continue; } // kept only so paging sees its id
+            Tl.Obj media = m.obj("media");
+            if (media != null && media.is("messageMediaDocument")) {
+                Tl.Obj doc = media.obj("document");
+                if (doc != null && doc.is("document")) bm.file = fileOf(doc, bm.id, botName);
+            }
             out.add(bm);
         }
-        java.util.Collections.sort(out, (a, b) -> Integer.compare(b.id, a.id));
+        java.util.Collections.sort(out, (x, y) -> Integer.compare(y.id, x.id));
         return out;
     }
 

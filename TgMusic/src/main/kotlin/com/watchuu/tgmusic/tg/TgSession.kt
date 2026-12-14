@@ -247,7 +247,7 @@ object TgSession {
     private fun wrongSong(title: String, durationMs: Long, f: TelegramClient.FileInfo): String? {
         val wanted = tokens(title.replace(Regex("[(\\[].*?[)\\]]"), " "))
         val got = tokens("${f.title ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}")
-        if (wanted.isNotEmpty() && got.isNotEmpty() && (wanted + got).none { t -> t.any { it.code > 0x24F } }) {
+        if (wanted.isNotEmpty() && got.isNotEmpty()) {
             val share = wanted.intersect(got).size.toDouble() / wanted.size
             if (share < MIN_ARTIST_MATCH) return "title \"${f.title ?: f.fileName}\" does not match \"$title\""
         }
@@ -272,7 +272,7 @@ object TgSession {
     fun titleShare(wanted: String, got: String): Double {
         val w = tokens(wanted.replace(Regex("[(\\[].*?[)\\]]"), " "))
         val g = tokens(got)
-        if (w.isEmpty() || g.isEmpty() || (w + g).any { t -> t.any { it.code > 0x24F } }) return 1.0
+        if (w.isEmpty() || g.isEmpty()) return 1.0
         return w.intersect(g).size.toDouble() / w.size
     }
 
@@ -283,12 +283,11 @@ object TgSession {
 
     /**
      * How much of the requested artists the delivered artist covers, 0..1: shared words over the shorter
-     * of the two lists. 1 when nothing can be compared (no artist known, or names in another script).
+     * of the two lists. 1 when nothing can be compared (no artist known). Another script counts as no match.
      */
     fun artistMatch(wanted: String, got: String): Double {
         val b = tokens(got)
         if (tokens(wanted).isEmpty() || b.isEmpty()) return 1.0
-        if ((tokens(wanted) + b).any { t -> t.any { it.code > 0x24F } }) return 1.0
         // several artists may be wanted but a file names one of them: score each name, keep the best
         val names = wanted.split(Regex("[,;&/]|\\b(?:feat|ft|featuring|and|x|vs|with)\\b\\.?", RegexOption.IGNORE_CASE))
             .map { tokens(it) }.filter { it.isNotEmpty() }

@@ -90,8 +90,9 @@ object TgSession {
         title: String = "",
         durationMs: Long = 0L,
         stop: java.util.concurrent.atomic.AtomicBoolean? = null,
+        thenText: String = "",
     ): TelegramClient.FileInfo {
-        val key = bot.username.lowercase() + "|" + text + "|" + artist.lowercase()
+        val key = bot.username.lowercase() + "|" + text + "|" + thenText + "|" + artist.lowercase()
         cache[key]?.let { (at, f) -> if (System.currentTimeMillis() - at < CACHE_MS) return f }
 
         val c = client()
@@ -105,6 +106,12 @@ object TgSession {
         }
         Diag.log("tg", "-> ${bot.handle}: $text")
         c.sendText(peer, text)
+        if (thenText.isNotBlank()) {
+            // a second message after the search, e.g. the Spotify link
+            Thread.sleep(3000)
+            Diag.log("tg", "-> ${bot.handle}: $thenText")
+            c.sendText(peer, thenText)
+        }
 
         var deadline = System.currentTimeMillis() + bot.waitSeconds * 1000L
         // a bot that keeps working ("Searching…", then a result list) gets more time, up to this cap

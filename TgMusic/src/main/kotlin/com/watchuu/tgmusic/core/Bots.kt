@@ -17,6 +17,8 @@ data class Bot(
     val waitSeconds: Int = 20,
     /** What the bot is given: own = the song's page on its own catalogue, spotify, apple, either = Spotify or Apple link, search = title and artist. */
     val mode: String = "own",
+    /** A second message sent a moment after the first: a link of this kind (spotify, apple, tidal), or empty for none. */
+    val thenLink: String = "",
 ) {
     val handle: String get() = "@" + username.trimStart('@')
 }
@@ -29,6 +31,7 @@ object Bots {
     private const val RENAMED5 = "bots.renamed5"
     private const val ADDED_DL = "bots.added.spotifyfree"
     private const val MH_SEARCH = "bots.mh.search"
+    private const val MH_THEN = "bots.mh.then"
     private const val WAIT20 = "bots.wait20"
     private const val FIXED_SF = "bots.fixed.sf"
     private const val FIXED_SF2 = "bots.fixed.sf2"
@@ -38,7 +41,7 @@ object Bots {
     /** The bots built in; added on first use and again from settings. */
     val builtIn: List<Bot> = listOf(
         Bot("applemusicdw_bot", mode = "either"),
-        Bot("MusicsHuntersbot", template = "{title} {artist}", button = "*", mode = "search"),
+        Bot("MusicsHuntersbot", template = "{title} {artist}", button = "*", mode = "search", thenLink = "spotify"),
         Bot("DeezLoadApp", mode = "spotify"),
         Bot("AppleMusic_DL_bot", mode = "tidal"),
         Bot("MakPlayMusicBot", mode = "spotify"),
@@ -83,6 +86,18 @@ object Bots {
                     if (o.optString("u").trim().trimStart('@').equals("MusicsHuntersbot", true)) {
                         o.put("m", "search").put("t", "{title} {artist}").put("b", "*").put("w", 8)
                     }
+                }
+                Creds.set(KEY, arr.toString())
+            }
+        }
+        if (Creds.get(MH_THEN) == null && Creds.get(KEY) != null) {
+            Creds.set(MH_THEN, "1")
+            // MusicsHunters: search by name, then also send the Spotify link in another message
+            runCatching {
+                val arr = JSONArray(Creds.get(KEY)!!)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (o.optString("u").trim().trimStart('@').equals("MusicsHuntersbot", true)) o.put("f", "spotify")
                 }
                 Creds.set(KEY, arr.toString())
             }
@@ -133,6 +148,7 @@ object Bots {
                     button = o.optString("b", ""),
                     waitSeconds = o.optInt("w", 20).coerceIn(3, 300),
                     mode = o.optString("m", "own").ifBlank { "own" },
+                    thenLink = o.optString("f", ""),
                 )
             }
         }.getOrDefault(emptyList())
@@ -165,7 +181,7 @@ object Bots {
         for (b in list) {
             arr.put(
                 JSONObject().put("u", b.username).put("on", b.enabled).put("t", b.template)
-                    .put("b", b.button).put("w", b.waitSeconds).put("m", b.mode)
+                    .put("b", b.button).put("w", b.waitSeconds).put("m", b.mode).put("f", b.thenLink)
             )
         }
         Creds.set(KEY, if (list.isEmpty()) null else arr.toString())

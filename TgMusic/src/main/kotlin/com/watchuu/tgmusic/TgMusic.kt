@@ -53,7 +53,7 @@ import org.json.JSONObject
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 45")
+        Diag.log("plugin", "load, version 46")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }
@@ -279,7 +279,12 @@ class TgMusicProvider : MainAPI() {
                     Diag.log("links", "${bot.handle}: no ${bot.mode} link found for $title")
                 } else {
                     val message = Bots.message(bot, link, title, artist)
-                    answer = bot to TgSession.fetchFile(bot, message, artist, title, durationMs, stop)
+                    val then = if (bot.thenLink.isBlank()) "" else {
+                        val l = try { LinkResolver.forMode(bot.thenLink, title, artist, url, durationMs) } catch (e: Throwable) { null }
+                        if (l == null) Diag.log("links", "${bot.handle}: no ${bot.thenLink} link found for the second message")
+                        l.orEmpty()
+                    }
+                    answer = bot to TgSession.fetchFile(bot, message, artist, title, durationMs, stop, then)
                 }
             } catch (e: Throwable) {
                 Diag.log("links", "${bot.handle} failed: ${e.message}")

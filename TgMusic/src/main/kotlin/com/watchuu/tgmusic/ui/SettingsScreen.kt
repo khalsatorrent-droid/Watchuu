@@ -405,6 +405,16 @@ object SettingsScreen {
                 text = "Gets: ${modeLabel(mode)}  (tap to change)"
             }
         }
+        var then = existing?.thenLink ?: ""
+        fun thenLabel() = "Then also sends: ${if (then.isEmpty()) "nothing" else then + " link"}  (tap to change)"
+        val thenButton = Button(context).apply {
+            text = thenLabel()
+            setOnClickListener {
+                val opts = listOf("", "spotify", "apple", "tidal")
+                then = opts[(opts.indexOf(then) + 1) % opts.size]
+                text = thenLabel()
+            }
+        }
         val enabled = CheckBox(context).apply {
             text = "Enabled"; setTextColor(primary(context)); isChecked = existing?.enabled ?: true
         }
@@ -417,7 +427,7 @@ object SettingsScreen {
         val form = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 20), dp(context, 8), dp(context, 20), 0)
-            listOf<View>(name, modeButton, template, button, wait, enabled, help).forEach { addView(it) }
+            listOf<View>(name, modeButton, thenButton, template, button, wait, enabled, help).forEach { addView(it) }
         }
         AlertDialog.Builder(context).setTitle(if (existing == null) "Add bot" else "Edit bot")
             .setView(ScrollView(context).apply { addView(form) })
@@ -436,6 +446,7 @@ object SettingsScreen {
                         button = button.text.toString().trim(),
                         waitSeconds = wait.text.toString().toIntOrNull()?.coerceIn(3, 300) ?: 8,
                         mode = mode,
+                        thenLink = then,
                     )
                 )
                 done()

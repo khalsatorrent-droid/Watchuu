@@ -16,11 +16,18 @@ object PencariMovie {
     private const val KEY = "pencarimovie.base"
     private const val MIN_MATCH = 0.7
 
-    fun base(): String? = Creds.get(KEY)?.takeIf { it.isNotBlank() }
+    /** Built in, so the fallback works out of the box; a saved address replaces it, "off" turns it off. */
+    const val DEFAULT = "https://stream.pencarimovie.com"
+
+    fun base(): String? = when (val v = Creds.get(KEY)?.trim()) {
+        null, "" -> DEFAULT
+        "off" -> null
+        else -> v
+    }
 
     fun setBase(raw: String?) {
         val v = raw?.trim().orEmpty()
-        Creds.set(KEY, if (v.isEmpty()) null else normalize(v))
+        Creds.set(KEY, if (v.isEmpty()) null else if (v.equals("off", true)) "off" else normalize(v))
     }
 
     /** Strip the manifest file and the /music or /eclipse suffix, leaving the server (and token) root. */

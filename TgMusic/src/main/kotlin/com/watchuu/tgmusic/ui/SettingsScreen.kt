@@ -313,10 +313,10 @@ object SettingsScreen {
             root.addView(button(context, "Restore built-in bots") { Bots.restoreBuiltIn(); render() })
             root.addView(button(context, "Add bot") { editBot(context, null) { render() } })
             val pm = com.watchuu.tgmusic.providers.PencariMovie
-            root.addView(button(context, if (pm.base() == null) "PencariMovie server (fallback): not set" else "PencariMovie server (fallback): ${pm.base()}") {
-                val field = input(context, "Server address, e.g. http://192.168.1.5:8088/TOKEN/music/manifest.json", pm.base() ?: "")
+            root.addView(button(context, if (pm.base() == null) "PencariMovie server (fallback): off" else "PencariMovie server (fallback): ${pm.base()}") {
+                val field = input(context, "Server address, e.g. http://192.168.1.5:8088/TOKEN/music/manifest.json", Creds.get("pencarimovie.base") ?: "")
                 AlertDialog.Builder(context).setTitle("PencariMovie server")
-                    .setMessage("Used only when no bot gives a lossless file. Paste the address of your pencarimovie-server (leave empty to turn off).")
+                    .setMessage("Used only when no bot gives a lossless file. Built in: ${pm.DEFAULT}. Paste another address to replace it, type off to turn the fallback off, or leave empty for the built-in one.")
                     .setView(LinearLayout(context).apply { setPadding(dp(context, 20), dp(context, 8), dp(context, 20), 0); addView(field) })
                     .setPositiveButton("Save") { _, _ -> pm.setBase(field.text.toString()); render() }
                     .setNegativeButton("Cancel", null).show()

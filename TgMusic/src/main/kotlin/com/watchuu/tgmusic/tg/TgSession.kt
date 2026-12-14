@@ -268,6 +268,14 @@ object TgSession {
         return if (secs > 0) f.size * 8.0 / secs / 1000.0 > 600.0 else f.size > 12L * 1024 * 1024
     }
 
+    /** Share of the wanted title's words (brackets ignored) found in [got], 0..1; 1 when not comparable. */
+    fun titleShare(wanted: String, got: String): Double {
+        val w = tokens(wanted.replace(Regex("[(\\[].*?[)\\]]"), " "))
+        val g = tokens(got)
+        if (w.isEmpty() || g.isEmpty() || (w + g).any { t -> t.any { it.code > 0x24F } }) return 1.0
+        return w.intersect(g).size.toDouble() / w.size
+    }
+
     private val STOP = setOf("feat", "ft", "featuring", "and", "the", "with", "x", "vs")
 
     private fun tokens(s: String): Set<String> =

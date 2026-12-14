@@ -30,6 +30,7 @@ import com.watchuu.tgmusic.core.jsonOrNull
 import com.watchuu.tgmusic.providers.Catalogues
 import com.watchuu.tgmusic.providers.LinkResolver
 import com.watchuu.tgmusic.tg.FileServer
+import com.watchuu.tgmusic.providers.PencariMovie
 import com.watchuu.tgmusic.tg.TgSession
 import com.watchuu.tgmusic.ui.SettingsScreen
 import com.watchuu.tgmusic.core.Bot
@@ -52,7 +53,7 @@ import org.json.JSONObject
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 41")
+        Diag.log("plugin", "load, version 42")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }
@@ -303,6 +304,17 @@ class TgMusicProvider : MainAPI() {
         stop.set(true)
         scope.cancel()
 
+        // no lossless file from any bot: try the PencariMovie server (when one is set up) before settling
+        if (best == null || !TgSession.isLossless(best.second, durationMs)) {
+            val hit = try { PencariMovie.find(title, artist, durationMs) } catch (e: Throwable) { Diag.log("links", "PencariMovie: ${e.message}"); null }
+            if (hit != null) {
+                Diag.log("links", "playing PencariMovie ${hit.second}")
+                callback(newExtractorLink("PencariMovie", "PencariMovie · ${hit.second}", hit.first, ExtractorLinkType.VIDEO) {
+                    this.quality = Qualities.Unknown.value
+                })
+                return true
+            }
+        }
         val (bot, file) = best ?: return false
         return deliver(bot, file, durationMs, callback)
     }

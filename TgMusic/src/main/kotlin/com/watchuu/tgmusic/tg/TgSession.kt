@@ -184,7 +184,7 @@ object TgSession {
     /** Result lists often start with Tracks | Albums tabs; "*" skips those and presses the first real result. */
     private fun isTab(text: String): Boolean = text.lowercase().filter { it.isLetter() } in TABS
 
-    private const val MIN_ARTIST_MATCH = 0.7
+    private const val MIN_ARTIST_MATCH = 0.85
 
     /**
      * A file this bot already sent earlier that is this song (same title, artist and length rules as a fresh

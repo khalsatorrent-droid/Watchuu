@@ -14,7 +14,7 @@ import java.net.URLEncoder
  */
 object PencariMovie {
     private const val KEY = "pencarimovie.base"
-    private const val MIN_MATCH = 0.85
+    private const val MIN_MATCH = 0.95
 
     /** Built in, so the fallback works out of the box; a saved address replaces it, "off" turns it off. */
     const val DEFAULT = "https://stream.pencarimovie.com"

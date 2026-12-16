@@ -8,6 +8,8 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -75,7 +77,8 @@ class DashreelsProvider : MainAPI() {
         // 1. Firebase anonymous auth
         val fbBody = """{"returnSecureToken":true}"""
         val fbUrl = "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$firebaseApiKey"
-        val fbResp = app.post(fbUrl, requestBody = fbBody,
+        val fbResp = app.post(fbUrl,
+            requestBody = fbBody.toRequestBody("application/json".toMediaType()),
             headers = mapOf("Content-Type" to "application/json")).text
         val fbJson = JSONObject(fbResp)
         val idToken = fbJson.optString("idToken")
@@ -94,7 +97,8 @@ class DashreelsProvider : MainAPI() {
             put("platform", "android")
         }.toString()
         val createUrl = "$mainUrl/reels/api/v1/user/create"
-        val createResp = app.post(createUrl, requestBody = createBody,
+        val createResp = app.post(createUrl,
+            requestBody = createBody.toRequestBody("application/json".toMediaType()),
             headers = mapOf("Content-Type" to "application/json",
                 "appVersion" to appVersion, "deviceId" to deviceId!!)).text
         dbg("Auth: user/create response=${createResp.take(300)}")
@@ -104,7 +108,8 @@ class DashreelsProvider : MainAPI() {
             put("firebaseToken", idToken)
         }.toString()
         val tokenUrl = "$mainUrl/reels/api/v1/user/generate-token"
-        val tokenResp = app.post(tokenUrl, requestBody = tokenBody,
+        val tokenResp = app.post(tokenUrl,
+            requestBody = tokenBody.toRequestBody("application/json".toMediaType()),
             headers = mapOf("Content-Type" to "application/json",
                 "appVersion" to appVersion, "deviceId" to deviceId!!)).text
         val tokenJson = JSONObject(tokenResp)
@@ -141,7 +146,9 @@ class DashreelsProvider : MainAPI() {
         ensureAuth()
         val url = if (path.startsWith("http")) path else "$mainUrl$path"
         dbg("POST $url body=${body.take(200)}")
-        val resp = app.post(url, requestBody = body, headers = headers()).text
+        val resp = app.post(url,
+            requestBody = body.toRequestBody("application/json".toMediaType()),
+            headers = headers()).text
         dbg("POST $url -> ${resp.take(500)}")
         return resp
     }
@@ -410,7 +417,7 @@ class DashreelsProvider : MainAPI() {
      *   - VideoList[].MainPlayUrl / BackupPlayUrl
      *   - Direct url/playUrl fields
      */
-    private fun extractStreamsFromVideoModel(
+    private suspend fun extractStreamsFromVideoModel(
         modelJson: String,
         callback: (ExtractorLink) -> Unit
     ): Int {
@@ -427,7 +434,7 @@ class DashreelsProvider : MainAPI() {
         var count = 0
         val seen = HashSet<String>()
 
-        fun emitUrl(url: String, label: String, quality: Int = Qualities.Unknown.value): Boolean {
+        suspend fun emitUrl(url: String, label: String, quality: Int = Qualities.Unknown.value): Boolean {
             if (url.isBlank() || !url.startsWith("http") || !seen.add(url)) return false
             val isHls = url.contains(".m3u8", true)
             val isDash = url.contains(".mpd", true)
@@ -478,7 +485,7 @@ class DashreelsProvider : MainAPI() {
             return Qualities.Unknown.value
         }
 
-        fun processVideoList(arr: JSONArray, prefix: String) {
+        suspend fun processVideoList(arr: JSONArray, prefix: String) {
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
                 val quality = qualityFromObj(item)

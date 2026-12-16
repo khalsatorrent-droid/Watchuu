@@ -168,71 +168,106 @@ class DashreelsProvider : MainAPI() {
         }
     }
 
-    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
-        ensureAuth()
-
-        // Explore is a POST endpoint returning a flat JSON array of shows
-        val resp = apiPost("/reels/api/v2/shows/explore", exploreBody())
+    /** Parse shows from an API response string (array or object) */
+    private fun parseShowsFromResponse(resp: String): List<SearchResponse> {
         val items = mutableListOf<SearchResponse>()
-
-        // Try parsing as a JSON array first (the actual format)
+        // Try as flat JSON array first
         try {
             val arr = JSONArray(resp)
-            dbg("Explore: parsed ${arr.length()} shows from JSON array")
+            dbg("Parsed ${arr.length()} shows from JSON array")
             for (i in 0 until arr.length()) {
                 val show = arr.optJSONObject(i) ?: continue
                 parseShowFromJson(show)?.let { items.add(it) }
             }
+            return items
+        } catch (_: Throwable) {}
+        // Try as JSON object with nested data
+        try {
+            val json = JSONObject(resp)
+            val data = json.optJSONObject("data") ?: json
+            val shows = data.optJSONArray("shows")
+                ?: data.optJSONArray("items")
+                ?: data.optJSONArray("data")
+            if (shows != null) {
+                for (i in 0 until shows.length()) {
+                    val show = shows.optJSONObject(i) ?: continue
+                    parseShowFromJson(show)?.let { items.add(it) }
+                }
+            }
         } catch (_: Throwable) {
-            // Fallback: try as JSON object with nested data
-            try {
-                val json = JSONObject(resp)
-                val data = json.optJSONObject("data") ?: json
-                val shows = data.optJSONArray("shows")
-                    ?: data.optJSONArray("items")
-                    ?: data.optJSONArray("data")
-                if (shows != null) {
-                    for (i in 0 until shows.length()) {
-                        val show = shows.optJSONObject(i) ?: continue
-                        parseShowFromJson(show)?.let { items.add(it) }
+            dbg("Failed to parse response: ${resp.take(200)}")
+        }
+        return items
+    }
+
+    /** Fetch all shows from multiple endpoints to build a full catalogue */
+    private suspend fun fetchAllShows(): List<SearchResponse> {
+        val all = mutableListOf<SearchResponse>()
+
+        // 1. GET explore (the main catalogue)
+        try {
+            val resp = apiGet("/reels/api/v2/shows/explore")
+            val shows = parseShowsFromResponse(resp)
+            dbg("Explore returned ${shows.size} shows")
+            all.addAll(shows)
+        } catch (e: Throwable) {
+            dbg("Explore failed: ${e.message}")
+        }
+
+        // 2. GET classifiers to find genre/category listings
+        try {
+            val classResp = apiGet("/reels/api/v1/shows/classifiers")
+            dbg("Classifiers: ${classResp.take(500)}")
+        } catch (_: Throwable) {}
+
+        // 3. HOME_PAGE_V2 — get entityIds and fetch those shows individually
+        try {
+            val homeResp = apiGet("/reels/api/v1/layout/HOME_PAGE_V2")
+            val homeJson = JSONObject(homeResp)
+            val sections = homeJson.optJSONArray("layoutSubSections")
+            if (sections != null) {
+                val existingIds = all.map { it.url.substringAfterLast("/show/") }.toHashSet()
+                val missingIds = mutableListOf<String>()
+                for (i in 0 until sections.length()) {
+                    val sec = sections.optJSONObject(i) ?: continue
+                    val ids = sec.optJSONArray("entityIds") ?: continue
+                    for (j in 0 until ids.length()) {
+                        val id = ids.optString(j).ifBlank { null } ?: continue
+                        if (id !in existingIds) {
+                            missingIds.add(id)
+                            existingIds.add(id)
+                        }
                     }
                 }
-            } catch (_: Throwable) {
-                dbg("Explore: failed to parse response")
+                dbg("HOME_PAGE_V2: found ${missingIds.size} show IDs not in explore")
+                // Fetch each missing show
+                for (id in missingIds) {
+                    try {
+                        val showResp = apiGet("/reels/api/v1/reels/show/$id")
+                        val showJson = try { JSONObject(showResp) } catch (_: Throwable) { continue }
+                        val showData = showJson.optJSONObject("show") ?: showJson
+                        parseShowFromJson(showData)?.let { all.add(it) }
+                    } catch (_: Throwable) {}
+                }
             }
+        } catch (e: Throwable) {
+            dbg("HOME_PAGE_V2 failed: ${e.message}")
         }
 
         // Deduplicate by url
         val seen = HashSet<String>()
-        val unique = items.filter { seen.add(it.url) }
-        return newHomePageResponse(HomePageList(request.name, unique), false)
+        return all.filter { seen.add(it.url) }
+    }
+
+    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        ensureAuth()
+        val shows = fetchAllShows()
+        return newHomePageResponse(HomePageList(request.name, shows), false)
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
         ensureAuth()
-        val items = mutableListOf<SearchResponse>()
-
-        // Fetch all shows from explore (POST with large count)
-        val resp = apiPost("/reels/api/v2/shows/explore", exploreBody())
-        try {
-            val arr = JSONArray(resp)
-            for (i in 0 until arr.length()) {
-                val show = arr.optJSONObject(i) ?: continue
-                parseShowFromJson(show)?.let { items.add(it) }
-            }
-        } catch (_: Throwable) {
-            try {
-                val json = JSONObject(resp)
-                val shows = json.optJSONArray("data") ?: json.optJSONArray("shows")
-                if (shows != null) {
-                    for (i in 0 until shows.length()) {
-                        val show = shows.optJSONObject(i) ?: continue
-                        parseShowFromJson(show)?.let { items.add(it) }
-                    }
-                }
-            } catch (_: Throwable) {}
-        }
-
+        val items = fetchAllShows()
         // Filter locally by title
         val lq = query.lowercase()
         return items.filter { it.name.lowercase().contains(lq) }.ifEmpty { items }

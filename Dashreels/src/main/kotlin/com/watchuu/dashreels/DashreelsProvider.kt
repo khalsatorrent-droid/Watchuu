@@ -387,7 +387,7 @@ class DashreelsProvider : MainAPI() {
         }
     }
 
-    private fun buildLoadResponseFromReelArray(arr: JSONArray, showId: String, url: String): LoadResponse {
+    private suspend fun buildLoadResponseFromReelArray(arr: JSONArray, showId: String, url: String): LoadResponse {
         val episodes = mutableListOf<Episode>()
         for (i in 0 until arr.length()) {
             val reel = arr.optJSONObject(i) ?: continue

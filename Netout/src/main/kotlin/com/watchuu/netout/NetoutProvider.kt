@@ -1,6 +1,7 @@
 package com.watchuu.netout
 
 import com.lagradost.cloudstream3.*
+import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.lagradost.cloudstream3.utils.*
 import java.net.URI
 import java.net.URLEncoder
@@ -206,7 +207,7 @@ class NetoutProvider : MainAPI() {
                 this.actors = actorList
                 this.recommendations = recs
                 addTrailer(trailer)
-                addScore(rating?.toString())
+                this.score = rating?.let { Score.from10(it.toString()) }
             }
         }
 
@@ -220,7 +221,7 @@ class NetoutProvider : MainAPI() {
             this.recommendations = recs
             this.duration = o.optInt("runtime", 0).takeIf { it > 0 }
             addTrailer(trailer)
-            addScore(rating?.toString())
+            this.score = rating?.let { Score.from10(it.toString()) }
         }
     }
 

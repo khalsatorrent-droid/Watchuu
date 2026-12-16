@@ -374,7 +374,9 @@ class DashreelsProvider : MainAPI() {
 
     override suspend fun search(query: String): List<SearchResponse> {
         ensureAuth()
-        // Use the web search endpoint (POST /reels/api/v2/shows/search)
+        val lq = query.lowercase()
+
+        // 1. Server-side search (web API)
         try {
             val searchBody = JSONObject().apply {
                 put("showClassifiers", """{"count":50,"offset":0}""")
@@ -385,13 +387,34 @@ class DashreelsProvider : MainAPI() {
             val resp = apiPost("/reels/api/v2/shows/search", searchBody)
             val results = parseShowsFromResponse(resp)
             dbg("Server search for '$query' returned ${results.size} shows")
-            if (results.isNotEmpty()) return results
+            if (results.any { it.name.lowercase().contains(lq) }) return results
         } catch (e: Throwable) {
             dbg("Server search failed: ${e.message}")
         }
-        // Fallback: local filter on cached catalogue
+
+        // 2. Fallback: search the full home catalogue (includes all languages)
+        try {
+            val homeResp = apiGet("/reels/api/v2/home?loadAllTabs=true&invalidateCache=false")
+            val homeJson = JSONObject(homeResp)
+            val homeShows = homeJson.optJSONArray("shows")
+            if (homeShows != null) {
+                val matches = mutableListOf<SearchResponse>()
+                for (i in 0 until homeShows.length()) {
+                    val show = homeShows.optJSONObject(i) ?: continue
+                    val name = show.optString("name").ifBlank { continue }
+                    if (name.lowercase().contains(lq)) {
+                        parseShowFromJson(show)?.let { matches.add(it) }
+                    }
+                }
+                dbg("Home catalogue search for '$query' found ${matches.size} matches out of ${homeShows.length()} shows")
+                if (matches.isNotEmpty()) return matches
+            }
+        } catch (e: Throwable) {
+            dbg("Home catalogue search failed: ${e.message}")
+        }
+
+        // 3. Last resort: local filter on explore + HOME_PAGE_V2
         val items = fetchAllShows()
-        val lq = query.lowercase()
         return items.filter { it.name.lowercase().contains(lq) }.ifEmpty { items }
     }
 

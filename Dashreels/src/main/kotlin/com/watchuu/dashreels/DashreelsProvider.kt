@@ -278,23 +278,57 @@ class DashreelsProvider : MainAPI() {
     private suspend fun fetchAllShows(): List<SearchResponse> {
         val all = mutableListOf<SearchResponse>()
 
-        // 1. GET explore (the main catalogue)
+        // 1. Search with wildcard to get all shows (web search endpoint)
+        try {
+            val searchBody = JSONObject().apply {
+                put("showClassifiers", """{"count":50,"offset":0}""")
+                put("query", "*")
+                put("page", 0)
+                put("pageSize", 50)
+            }.toString()
+            val resp = apiPost("/reels/api/v2/shows/search", searchBody)
+            val shows = parseShowsFromResponse(resp)
+            dbg("Search '*' returned ${shows.size} shows")
+            all.addAll(shows)
+        } catch (e: Throwable) {
+            dbg("Search '*' failed: ${e.message}")
+        }
+
+        // 2. GET explore (supplementary)
         try {
             val resp = apiGet("/reels/api/v2/shows/explore")
-            val shows = parseShowsFromResponse(resp)
-            dbg("Explore returned ${shows.size} shows")
+            val existingIds = all.map { it.url.substringAfterLast("/show/") }.toHashSet()
+            val shows = parseShowsFromResponse(resp).filter { existingIds.add(it.url.substringAfterLast("/show/")) }
+            dbg("Explore returned ${shows.size} new shows")
             all.addAll(shows)
         } catch (e: Throwable) {
             dbg("Explore failed: ${e.message}")
         }
 
-        // 2. GET classifiers to find genre/category listings
+        // 2. Web home endpoint — returns tabs with shows embedded
         try {
-            val classResp = apiGet("/reels/api/v1/shows/classifiers")
-            dbg("Classifiers: ${classResp.take(500)}")
-        } catch (_: Throwable) {}
+            val homeResp = apiGet("/reels/api/v2/home?loadAllTabs=true&invalidateCache=false")
+            val homeJson = JSONObject(homeResp)
+            // Shows are in a top-level "shows" array
+            val homeShows = homeJson.optJSONArray("shows")
+            if (homeShows != null) {
+                val existingIds = all.map { it.url.substringAfterLast("/show/") }.toHashSet()
+                var added = 0
+                for (i in 0 until homeShows.length()) {
+                    val show = homeShows.optJSONObject(i) ?: continue
+                    val id = show.optString("id").ifBlank { continue }
+                    if (id !in existingIds) {
+                        parseShowFromJson(show)?.let { all.add(it); added++ }
+                        existingIds.add(id)
+                    }
+                }
+                dbg("Web home returned ${homeShows.length()} shows ($added new)")
+            }
+        } catch (e: Throwable) {
+            dbg("Web home failed: ${e.message}")
+        }
 
-        // 3. HOME_PAGE_V2 — get entityIds and fetch those shows individually
+        // 3. Fallback: HOME_PAGE_V2 (mobile layout) — get entityIds for any remaining
         try {
             val homeResp = apiGet("/reels/api/v1/layout/HOME_PAGE_V2")
             val homeJson = JSONObject(homeResp)
@@ -314,7 +348,6 @@ class DashreelsProvider : MainAPI() {
                     }
                 }
                 dbg("HOME_PAGE_V2: found ${missingIds.size} show IDs not in explore")
-                // Fetch each missing show
                 for (id in missingIds) {
                     try {
                         val showResp = apiGet("/reels/api/v1/reels/show/$id")
@@ -341,8 +374,23 @@ class DashreelsProvider : MainAPI() {
 
     override suspend fun search(query: String): List<SearchResponse> {
         ensureAuth()
+        // Use the web search endpoint (POST /reels/api/v2/shows/search)
+        try {
+            val searchBody = JSONObject().apply {
+                put("showClassifiers", """{"count":50,"offset":0}""")
+                put("query", query.ifBlank { "*" })
+                put("page", 0)
+                put("pageSize", 50)
+            }.toString()
+            val resp = apiPost("/reels/api/v2/shows/search", searchBody)
+            val results = parseShowsFromResponse(resp)
+            dbg("Server search for '$query' returned ${results.size} shows")
+            if (results.isNotEmpty()) return results
+        } catch (e: Throwable) {
+            dbg("Server search failed: ${e.message}")
+        }
+        // Fallback: local filter on cached catalogue
         val items = fetchAllShows()
-        // Filter locally by title
         val lq = query.lowercase()
         return items.filter { it.name.lowercase().contains(lq) }.ifEmpty { items }
     }

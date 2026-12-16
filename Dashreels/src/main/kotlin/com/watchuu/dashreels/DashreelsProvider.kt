@@ -62,15 +62,18 @@ class DashreelsProvider : MainAPI() {
     }
 
     /**
-     * Firebase anonymous sign-in → use idToken directly as Bearer.
-     * The app's user/create and generate-token endpoints need specific auth
-     * that isn't necessary — the Firebase idToken works for all API calls.
+     * Full auth flow matching the actual app:
+     * 1. Firebase anonymous sign-in → get idToken + uid
+     * 2. POST /user/create with idToken to register and get app token
+     * 3. POST /user/generate-token as fallback
+     * 4. If both fail, use Firebase idToken directly as Bearer
      */
     private suspend fun authenticate() {
         if (bearerToken != null) return
         if (deviceId == null) deviceId = UUID.randomUUID().toString()
         dbg("Auth: starting Firebase anonymous sign-in")
 
+        // Step 1: Firebase anonymous sign-in
         val fbBody = """{"returnSecureToken":true}"""
         val fbUrl = "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$firebaseApiKey"
         val fbResp = app.post(fbUrl,
@@ -78,6 +81,7 @@ class DashreelsProvider : MainAPI() {
             headers = mapOf("Content-Type" to "application/json")).text
         val fbJson = JSONObject(fbResp)
         val idToken = fbJson.optString("idToken")
+        val refreshToken = fbJson.optString("refreshToken")
         val uid = fbJson.optString("localId")
         dbg("Auth: Firebase uid=$uid idToken=${idToken.take(20)}...")
 
@@ -86,8 +90,78 @@ class DashreelsProvider : MainAPI() {
             throw ErrorLoadingException("Dashreels: Firebase auth failed")
         }
 
+        // Step 2: Try user/create to register and get app token
+        try {
+            val createBody = JSONObject().apply {
+                put("idToken", idToken)
+                put("uid", uid)
+                put("name", "")
+                put("platform", "android")
+                put("deviceId", deviceId)
+                put("country", "IN")
+                put("language", "hi")
+                put("source", "anonymous")
+            }.toString()
+            dbg("Auth: POST user/create")
+            val createResp = app.post("$mainUrl/reels/api/v1/user/create",
+                requestBody = createBody.toRequestBody("application/json".toMediaType()),
+                headers = mapOf(
+                    "Content-Type" to "application/json",
+                    "Authorization" to "Bearer $idToken",
+                    "appVersion" to appVersion,
+                    "X-Country" to "IN",
+                    "deviceId" to deviceId!!
+                )).text
+            dbg("Auth: user/create -> ${createResp.take(500)}")
+            val createJson = JSONObject(createResp)
+            // Try to extract app token from response
+            val appToken = createJson.optString("token").ifBlank {
+                createJson.optString("accessToken").ifBlank {
+                    createJson.optJSONObject("data")?.optString("token")?.ifBlank { null }
+                }
+            }
+            if (!appToken.isNullOrBlank()) {
+                bearerToken = appToken
+                dbg("Auth: using app token from user/create")
+                return
+            }
+        } catch (e: Throwable) {
+            dbg("Auth: user/create failed: ${e.message}")
+        }
+
+        // Step 3: Try generate-token
+        try {
+            val tokenBody = JSONObject().apply {
+                put("idToken", idToken)
+                put("uid", uid)
+            }.toString()
+            dbg("Auth: POST generate-token")
+            val tokenResp = app.post("$mainUrl/reels/api/v1/user/generate-token",
+                requestBody = tokenBody.toRequestBody("application/json".toMediaType()),
+                headers = mapOf(
+                    "Content-Type" to "application/json",
+                    "Authorization" to "Bearer $idToken",
+                    "appVersion" to appVersion,
+                    "X-Country" to "IN",
+                    "deviceId" to deviceId!!
+                )).text
+            dbg("Auth: generate-token -> ${tokenResp.take(500)}")
+            val tokenJson = JSONObject(tokenResp)
+            val genToken = tokenJson.optString("token").ifBlank {
+                tokenJson.optString("accessToken").ifBlank { null }
+            }
+            if (!genToken.isNullOrBlank()) {
+                bearerToken = genToken
+                dbg("Auth: using token from generate-token")
+                return
+            }
+        } catch (e: Throwable) {
+            dbg("Auth: generate-token failed: ${e.message}")
+        }
+
+        // Step 4: Fallback to Firebase idToken directly
         bearerToken = idToken
-        dbg("Auth: using Firebase idToken as bearer")
+        dbg("Auth: falling back to Firebase idToken as bearer")
     }
 
     private suspend fun ensureAuth() {

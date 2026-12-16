@@ -103,6 +103,23 @@ class DashreelsProvider : MainAPI() {
         return resp
     }
 
+    private suspend fun apiPost(path: String, body: String): String {
+        ensureAuth()
+        val url = if (path.startsWith("http")) path else "$mainUrl$path"
+        dbg("POST $url body=${body.take(300)}")
+        val resp = app.post(url,
+            headers = headers(),
+            requestBody = body.toRequestBody("application/json".toMediaType())
+        ).text
+        dbg("POST $url -> ${resp.take(500)}")
+        return resp
+    }
+
+    /** Build the explore POST body to fetch all published shows */
+    private fun exploreBody(count: Int = 1000): String {
+        return """{"genreList":[],"types":[],"metadataList":[],"creators":[],"categories":[],"states":["PUBLISHED"],"sortByEditorScore":true,"sortByEditorScoreDesc":true,"sortByCreatedAt":false,"editorScoreGreaterThan":-10000,"count":$count,"offset":0}"""
+    }
+
     // ---------------------------------------------------------------- catalogue
 
     override val mainPage = mainPageOf(
@@ -154,8 +171,8 @@ class DashreelsProvider : MainAPI() {
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         ensureAuth()
 
-        // Explore returns a flat JSON array of shows
-        val resp = apiGet("/reels/api/v2/shows/explore")
+        // Explore is a POST endpoint returning a flat JSON array of shows
+        val resp = apiPost("/reels/api/v2/shows/explore", exploreBody())
         val items = mutableListOf<SearchResponse>()
 
         // Try parsing as a JSON array first (the actual format)
@@ -195,8 +212,8 @@ class DashreelsProvider : MainAPI() {
         ensureAuth()
         val items = mutableListOf<SearchResponse>()
 
-        // Fetch all shows from explore
-        val resp = apiGet("/reels/api/v2/shows/explore")
+        // Fetch all shows from explore (POST with large count)
+        val resp = apiPost("/reels/api/v2/shows/explore", exploreBody())
         try {
             val arr = JSONArray(resp)
             for (i in 0 until arr.length()) {

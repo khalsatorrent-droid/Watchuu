@@ -30,6 +30,7 @@ object Bots {
     private const val RENAMED4 = "bots.renamed4"
     private const val RENAMED5 = "bots.renamed5"
     private const val ADDED_DL = "bots.added.spotifyfree"
+    private const val ADDED_V1 = "bots.added.musicv1"
     private const val MH_SEARCH = "bots.mh.search"
     private const val MH_THEN = "bots.mh.then"
     private const val WAIT20 = "bots.wait20"
@@ -46,6 +47,7 @@ object Bots {
         Bot("AppleMusic_DL_bot", mode = "tidal"),
         Bot("MakPlayMusicBot", mode = "spotify"),
         Bot("SpotifyFreeDownloader_bot", button = "*", mode = "tidal"),
+        Bot("music_v1bot", template = "{title} {artist}", button = "*", mode = "search"),
     )
 
     fun all(): List<Bot> {
@@ -74,6 +76,10 @@ object Bots {
         }
         if (Creds.get(ADDED_DL) == null && Creds.get(KEY) != null) {
             Creds.set(ADDED_DL, "1")
+            restoreBuiltIn()
+        }
+        if (Creds.get(ADDED_V1) == null && Creds.get(KEY) != null) {
+            Creds.set(ADDED_V1, "1")
             restoreBuiltIn()
         }
         if (Creds.get(MH_SEARCH) == null && Creds.get(KEY) != null) {

@@ -375,6 +375,8 @@ class DashreelsProvider : MainAPI() {
     override suspend fun search(query: String): List<SearchResponse> {
         ensureAuth()
         val lq = query.lowercase()
+        val seen = HashSet<String>()
+        val merged = mutableListOf<SearchResponse>()
 
         // 1. Server-side search (web API)
         try {
@@ -387,35 +389,48 @@ class DashreelsProvider : MainAPI() {
             val resp = apiPost("/reels/api/v2/shows/search", searchBody)
             val results = parseShowsFromResponse(resp)
             dbg("Server search for '$query' returned ${results.size} shows")
-            if (results.any { it.name.lowercase().contains(lq) }) return results
+            for (r in results) { if (seen.add(r.url)) merged.add(r) }
         } catch (e: Throwable) {
             dbg("Server search failed: ${e.message}")
         }
 
-        // 2. Fallback: search the full home catalogue (includes all languages)
+        // 2. Also search the full home catalogue (has all languages)
         try {
             val homeResp = apiGet("/reels/api/v2/home?loadAllTabs=true&invalidateCache=false")
             val homeJson = JSONObject(homeResp)
             val homeShows = homeJson.optJSONArray("shows")
             if (homeShows != null) {
-                val matches = mutableListOf<SearchResponse>()
+                var homeMatches = 0
                 for (i in 0 until homeShows.length()) {
                     val show = homeShows.optJSONObject(i) ?: continue
                     val name = show.optString("name").ifBlank { continue }
                     if (name.lowercase().contains(lq)) {
-                        parseShowFromJson(show)?.let { matches.add(it) }
+                        parseShowFromJson(show)?.let {
+                            if (seen.add(it.url)) { merged.add(it); homeMatches++ }
+                        }
                     }
                 }
-                dbg("Home catalogue search for '$query' found ${matches.size} matches out of ${homeShows.length()} shows")
-                if (matches.isNotEmpty()) return matches
+                dbg("Home catalogue added $homeMatches new matches for '$query' (from ${homeShows.length()} shows)")
             }
         } catch (e: Throwable) {
             dbg("Home catalogue search failed: ${e.message}")
         }
 
-        // 3. Last resort: local filter on explore + HOME_PAGE_V2
-        val items = fetchAllShows()
-        return items.filter { it.name.lowercase().contains(lq) }.ifEmpty { items }
+        // 3. Also check explore + HOME_PAGE_V2 for any remaining
+        try {
+            val items = fetchAllShows()
+            for (item in items) {
+                if (item.name.lowercase().contains(lq) && seen.add(item.url)) {
+                    merged.add(item)
+                }
+            }
+        } catch (_: Throwable) {}
+
+        dbg("Total search results for '$query': ${merged.size}")
+        return merged.ifEmpty {
+            // If nothing matched, return everything from catalogue
+            fetchAllShows()
+        }
     }
 
     // ---------------------------------------------------------------- show details

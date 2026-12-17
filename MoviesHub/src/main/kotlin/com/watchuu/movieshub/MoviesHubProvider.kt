@@ -192,6 +192,12 @@ class MoviesHubProvider : MainAPI() {
         put("name", o.optString("name"))
     }.toString()
 
+    private fun isDirect(url: String, type: String): Boolean =
+        url.contains(".mp4", true) || url.contains(".m3u8", true) ||
+            type.equals("Mp4", true) || type.equals("M3u8", true) || type.equals("HLS", true)
+
+    private fun directData(l: JSONObject): String = serverData(l)
+
     override suspend fun load(url: String): LoadResponse {
         dbg("load $url")
         if (url.contains("/live?")) {
@@ -264,14 +270,33 @@ class MoviesHubProvider : MainAPI() {
         val episodes = mutableListOf<Episode>()
         try {
             val links = JSONArray(apiGet("getMoviePlayLinks/$id/0"))
+            val entries = mutableListOf<JSONObject>()
             for (i in 0 until links.length()) {
                 val l = links.optJSONObject(i) ?: continue
                 if (l.optString("url").isBlank()) continue
-                val nm = l.optString("name").ifBlank { "Server ${i + 1}" }
-                episodes.add(newEpisode(serverData(l)) {
-                    this.name = nm
+                entries.add(l)
+            }
+            // direct media servers first - the embed players often die
+            val ordered = entries.sortedBy { if (isDirect(it.optString("url"), it.optString("type"))) 0 else 1 }
+
+            val autoData = JSONObject().apply {
+                put("auto", true)
+                put("id", id)
+            }.toString()
+            episodes.add(newEpisode(autoData) {
+                this.name = "AUTO - try all servers"
+                this.season = 1
+                this.episode = 1
+                this.posterUrl = poster
+            })
+
+            ordered.forEachIndexed { idx, l ->
+                val nm = l.optString("name").ifBlank { "Server ${idx + 1}" }
+                val mark = if (isDirect(l.optString("url"), l.optString("type"))) " [MP4]" else ""
+                episodes.add(newEpisode(directData(l)) {
+                    this.name = nm + mark
                     this.season = 1
-                    this.episode = i + 1
+                    this.episode = idx + 2
                     this.posterUrl = poster
                 })
             }
@@ -316,6 +341,15 @@ class MoviesHubProvider : MainAPI() {
         return true
     }
 
+    private fun mediaUrls(html: String): List<String> =
+        Regex("""https?://[^"'<>\s\\]+?\.(?:mp4|m3u8)[^"'<>\s\\]*""")
+            .findAll(html.replace("\\/", "/"))
+            .map { it.value.replace("&amp;", "&") }
+            .filter { !it.contains("/heat-preview/", true) }
+            .distinct()
+            .take(10)
+            .toList()
+
     private suspend fun resolveEmbed(
         url: String,
         headers: Map<String, String>,
@@ -332,21 +366,30 @@ class MoviesHubProvider : MainAPI() {
         } catch (e: Throwable) {
             dbg("extractor failed for $url: ${e.message}")
         }
-        try {
-            val html = plainGet(url)
-            val media = Regex("""https?://[^"'<>\s\\]+?\.(?:mp4|m3u8)[^"'<>\s\\]*""")
-                .findAll(html)
-                .map { it.value.replace("&amp;", "&") }
-                .filter { !it.contains("/heat-preview/", true) }
-                .distinct()
-                .take(10)
-                .toList()
-            dbg("embed fallback $url -> ${media.size} media url(s)")
-            for (m in media) {
-                if (emit(m, headers, callback)) found = true
+
+        // Fallback: read the embed page, follow up to two player iframes and scan for media.
+        val queue = ArrayDeque<String>()
+        val seenPages = HashSet<String>()
+        queue.add(url)
+        while (queue.isNotEmpty() && seenPages.size < 3) {
+            val page = queue.removeFirst()
+            if (!seenPages.add(page)) continue
+            try {
+                val html = plainGet(page)
+                val media = mediaUrls(html)
+                dbg("embed $page -> ${media.size} media url(s)")
+                media.forEach { m ->
+                    if (emit(m, headers, callback)) found = true
+                }
+                if (media.isEmpty()) {
+                    Jsoup.parse(html).select("iframe[src]").forEach { f ->
+                        val src = f.attr("src").trim()
+                        if (src.startsWith("http") && queue.size < 4 && !seenPages.contains(src)) queue.add(src)
+                    }
+                }
+            } catch (e: Throwable) {
+                dbg("embed fetch failed for $page: ${e.message}")
             }
-        } catch (e: Throwable) {
-            dbg("embed fetch failed for $url: ${e.message}")
         }
         return found
     }
@@ -370,8 +413,38 @@ class MoviesHubProvider : MainAPI() {
         obj?.optString("rf")?.ifBlank { null }?.let { headers["Referer"] = it }
         obj?.optString("cookie")?.ifBlank { null }?.let { headers["Cookie"] = it }
 
-        val ok = if (url.contains(".mp4", true) || url.contains(".m3u8", true) ||
-            type.equals("Mp4", true) || type.equals("M3u8", true) || type.equals("HLS", true)) {
+        // One episode that walks every server and keeps whatever resolves.
+        if (obj != null && obj.optBoolean("auto", false)) {
+            val id = obj.optString("id")
+            var found = 0
+            var embeds = 0
+            val deadline = System.currentTimeMillis() + 30000
+            try {
+                val links = JSONArray(apiGet("getMoviePlayLinks/$id/0"))
+                val entries = mutableListOf<JSONObject>()
+                for (i in 0 until links.length()) {
+                    val l = links.optJSONObject(i) ?: continue
+                    if (l.optString("url").isNotBlank()) entries.add(l)
+                }
+                for (l in entries.sortedBy { if (isDirect(it.optString("url"), it.optString("type"))) 0 else 1 }) {
+                    if (found >= 3 || System.currentTimeMillis() > deadline) break
+                    val u = l.optString("url")
+                    if (isDirect(u, l.optString("type"))) {
+                        if (emit(u, headers, callback)) found++
+                    } else if (embeds < 4) {
+                        embeds++
+                        if (resolveEmbed(u, headers, subtitleCallback, callback)) found++
+                    }
+                }
+            } catch (e: Throwable) {
+                dbg("auto servers failed: ${e.message}")
+            }
+            MoviesHubSettings.lastLinkReport = "AUTO: $found link(s), $embeds embed(s) tried"
+            if (found == 0) MoviesHubSettings.toast("MoviesHub: no server returned a playable link")
+            return found > 0
+        }
+
+        val ok = if (isDirect(url, type)) {
             emit(url, headers, callback)
         } else {
             resolveEmbed(url, headers, subtitleCallback, callback)

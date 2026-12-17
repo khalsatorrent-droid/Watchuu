@@ -719,7 +719,9 @@ class StoryReelProvider : MainAPI() {
     // All use the same RC4 encryption. Calling these tops up the gold/coin balance
     // so dramaUnLockByGoldV3 can unlock episodes without hitting the ad-watch cap.
 
-    private var coinsFarmedThisSession = false
+    // Track how many tourist resets we've done this session to cap runaway loops.
+    private var touristResetCount = 0
+    private val MAX_TOURIST_RESETS = 10
 
     /** Get current coin balance. Returns -1 on failure. */
     private suspend fun getBalance(): Long {
@@ -744,11 +746,6 @@ class StoryReelProvider : MainAPI() {
      * Called once per session when gold unlock reports insufficient coins.
      */
     private suspend fun farmCoins() {
-        if (coinsFarmedThisSession) {
-            dbg("farmCoins: already farmed this session, skipping")
-            return
-        }
-        coinsFarmedThisSession = true
 
         val balanceBefore = getBalance()
         dbg("farmCoins: starting, balance=$balanceBefore")
@@ -921,15 +918,50 @@ class StoryReelProvider : MainAPI() {
      * insufficient coins (20021), farms all available coin sources and retries.
      * businessId = episode id. An "already unlocked" response counts as success.
      */
+    /**
+     * Tourist reset — mirrors the app's clearAndCreateTouristForTest():
+     * generates a new device identity (timestamp-based deviceId + fresh RC4 key),
+     * re-logins as a fresh tourist, farms coins on the new account.
+     * Video URLs aren't account-locked — only the unlock gate is — so previously
+     * watched episodes still work after identity swap.
+     */
+    private suspend fun resetTourist(): Boolean {
+        if (touristResetCount >= MAX_TOURIST_RESETS) {
+            dbg("resetTourist: hit max resets ($MAX_TOURIST_RESETS), stopping")
+            return false
+        }
+        touristResetCount++
+        dbg("resetTourist: reset #$touristResetCount — generating new identity")
+
+        // 1) New identity: deviceId = timestamp, new RC4 key, clear auth + unlocked set
+        StoryReelSettings.resetIdentity()
+        bearerToken = null
+
+        // 2) Re-login as fresh tourist
+        authenticate()
+        if (bearerToken == null) {
+            dbg("resetTourist: re-login FAILED")
+            return false
+        }
+        dbg("resetTourist: re-login OK, token=${bearerToken?.take(20)}...")
+
+        // 3) Farm coins on the new account (~400+ coins)
+        farmCoins()
+        val bal = getBalance()
+        dbg("resetTourist: farmed on new account, balance=$bal")
+        return bal > 0
+    }
+
     private suspend fun unlockEpisode(epId: String): Boolean {
         if (StoryReelSettings.isUnlocked(epId)) return true
 
         // 1) Gold unlock — unlimited. status 0 = unlocked now; 20020 = already unlocked.
+        val body = JSONObject().apply {
+            put("businessId", epId)
+            put("autoUnlock", "true")
+        }.toString()
+
         try {
-            val body = JSONObject().apply {
-                put("businessId", epId)
-                put("autoUnlock", "true")
-            }.toString()
             val resp = apiPost("$apiBase/hiDrama/dramaUnLockByGoldV3", body)
             val st = try { JSONObject(resp).optInt("status", -1) } catch (e: Exception) { -1 }
             if (st == 0 || st == 20020 || resp.contains("has been unlocked", true) || resp.contains("已解锁")) {
@@ -937,7 +969,7 @@ class StoryReelProvider : MainAPI() {
                 dbg("unlockEpisode($epId): gold OK (status=$st)")
                 return true
             }
-            // 20021 = insufficient coins → farm and retry once
+            // 20021 = insufficient coins → farm first, then tourist reset if still broke
             if (st == 20021 || resp.contains("insufficient", true) || resp.contains("recharge", true)) {
                 dbg("unlockEpisode($epId): insufficient coins, farming...")
                 farmCoins()
@@ -949,7 +981,14 @@ class StoryReelProvider : MainAPI() {
                     dbg("unlockEpisode($epId): gold OK after farming (status=$st2)")
                     return true
                 }
-                dbg("unlockEpisode($epId): gold still failed after farming -> ${resp2.take(120)}")
+
+                // Still insufficient → TOURIST RESET: new identity + re-farm.
+                // Return false so unlockUpTo detects the reset and restarts from ep 1.
+                dbg("unlockEpisode($epId): still broke after farming, doing tourist reset...")
+                if (resetTourist()) {
+                    dbg("unlockEpisode($epId): tourist reset done, need sequential re-unlock from ep 1")
+                    return false // signal caller to restart
+                }
             } else {
                 dbg("unlockEpisode($epId): gold -> ${resp.take(120)}")
             }
@@ -957,14 +996,14 @@ class StoryReelProvider : MainAPI() {
             dbg("unlockEpisode($epId): gold error ${e.message}")
         }
 
-        // 2) Ad-complete bypass — capped per day.
+        // 2) Ad-complete bypass — capped per day, last resort.
         try {
-            val body = JSONObject().apply {
+            val adBody = JSONObject().apply {
                 put("businessId", epId)
                 put("autoUnlock", "true")
                 put("needNext", "false")
             }.toString()
-            val resp = apiPost("$apiBase/ad/watchAdCompleteV4", body)
+            val resp = apiPost("$apiBase/ad/watchAdCompleteV4", adBody)
             if (isOk(resp)) {
                 StoryReelSettings.markUnlocked(epId)
                 dbg("unlockEpisode($epId): ad OK")
@@ -998,16 +1037,28 @@ class StoryReelProvider : MainAPI() {
                 list.optJSONObject(i)?.let { Ep(it.optInt("episodeNum"), it.optString("id")) }
             }.sortedBy { it.num }
 
-            // Gold unlock is idempotent (status 20020 when already unlocked) and uncapped,
-            // so walk every episode up to the target in order. Don't trust the stale
-            // "lock" field; only skip episodes we've already confirmed unlocked.
-            for (ep in eps) {
+            // Walk every episode up to the target in order. After a tourist reset
+            // (new identity), the unlock set is cleared and we restart from ep 1
+            // on the new account because the server enforces sequential unlock.
+            var i = 0
+            while (i < eps.size) {
+                val ep = eps[i]
                 if (ep.num > targetEpisodeNum) break
-                if (StoryReelSettings.isUnlocked(ep.id)) continue
+                if (StoryReelSettings.isUnlocked(ep.id)) { i++; continue }
+
                 if (!unlockEpisode(ep.id)) {
+                    // Check if a tourist reset happened (unlock set was cleared).
+                    // If so, restart from the beginning on the new identity.
+                    val anyStillMarked = eps.take(i).any { StoryReelSettings.isUnlocked(it.id) }
+                    if (!anyStillMarked && i > 0) {
+                        dbg("unlockUpTo: tourist reset detected, restarting from ep 1")
+                        i = 0
+                        continue
+                    }
                     dbg("unlockUpTo: stopped at ep ${ep.num} (${ep.id})")
                     break
                 }
+                i++
             }
         } catch (e: Exception) {
             dbg("unlockUpTo error: ${e.message}")

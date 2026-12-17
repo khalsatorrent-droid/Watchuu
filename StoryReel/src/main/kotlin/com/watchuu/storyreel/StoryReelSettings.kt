@@ -72,6 +72,25 @@ object StoryReelSettings {
         prefs?.edit()?.remove("auth_token")?.apply()
     }
 
+    /**
+     * Tourist reset — mirrors the app's clearAndCreateTouristForTest():
+     * new deviceId (timestamp), new RC4 key, cleared auth and unlock set.
+     * This creates a fresh identity so coin farming yields a full balance again.
+     */
+    @Synchronized
+    fun resetIdentity() {
+        val newDeviceId = System.currentTimeMillis().toString()
+        val newRc4Key = StoryReelCrypto.randomKey(32)
+        prefs?.edit()
+            ?.putString("device_id", newDeviceId)
+            ?.putString("rc4_key", newRc4Key)
+            ?.remove("auth_token")
+            ?.remove("unlocked_eps2")
+            ?.apply()
+        cachedDeviceId = newDeviceId
+        cachedRc4Key = newRc4Key
+    }
+
     /** Episode drama ids we've already unlocked (persisted) — the dramaListV5 "lock"
      *  field stays stale after unlock, so we track our own set to avoid re-spending
      *  limited ad credits / gold on episodes already unlocked. */

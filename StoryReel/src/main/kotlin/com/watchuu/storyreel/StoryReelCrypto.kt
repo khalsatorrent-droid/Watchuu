@@ -68,10 +68,22 @@ object StoryReelCrypto {
         return out
     }
 
-    /** t5.ov.to(d,key) == hex( rc4(d.bytes, key) ). */
+    /** t5.ov.to(d,key) == hex( rc4(d.bytes, key) ). Used for the login signature AND
+     *  for encrypting request bodies of non-whitelisted (data) endpoints. */
     fun signHex(data: String, key: String): String {
         val enc = rc4(data.toByteArray(Charsets.UTF_8), key)
         return buildString { for (b in enc) append("%02x".format(b.toInt() and 0xFF)) }
+    }
+
+    /** t5.ov.ova(d,key) == new String( rc4( hexdecode(d), key ) ). Decrypts an
+     *  encrypted API response body back to its JSON string. */
+    fun decryptHex(hexData: String, key: String): String {
+        val clean = hexData.trim()
+        val bytes = ByteArray(clean.length / 2)
+        for (i in bytes.indices) {
+            bytes[i] = ((Character.digit(clean[i * 2], 16) shl 4) + Character.digit(clean[i * 2 + 1], 16)).toByte()
+        }
+        return String(rc4(bytes, key), Charsets.UTF_8)
     }
 
     /** t5.fi.ur — RSA/ECB/PKCS1 encrypt (chunked at 117), Base64.NO_WRAP output. */

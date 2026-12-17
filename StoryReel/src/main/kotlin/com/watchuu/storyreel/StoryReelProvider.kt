@@ -104,27 +104,51 @@ class StoryReelProvider : MainAPI() {
     /**
      * Helper to POST JSON and return raw text, logging truncated response.
      */
-    private suspend fun apiPost(url: String, body: String = "{}", extraHeaders: Map<String, String> = emptyMap()): String {
-        var resp = app.post(
-            url,
-            requestBody = body.toRequestBody("application/json".toMediaType()),
-            headers = headers() + extraHeaders
-        ).text
-        dbg("POST $url -> ${resp.take(200)}")
+    /**
+     * POST to the API. Non-whitelisted (data) endpoints have their body RC4-encrypted
+     * (isEncrypt=true) and their response RC4-decrypted — matching the app's interceptor.
+     * Login endpoints are plaintext (validated by the TraceParam signature instead).
+     */
+    private suspend fun apiPost(
+        url: String,
+        body: String = "{}",
+        extraHeaders: Map<String, String> = emptyMap(),
+        encrypt: Boolean = true
+    ): String {
+        suspend fun doPost(): String {
+            val rc4 = StoryReelSettings.rc4Key
+            val wireBody = if (encrypt) StoryReelCrypto.signHex(body, rc4) else body
+            val hdrs = headers().toMutableMap()
+            hdrs["isEncrypt"] = if (encrypt) "true" else "false"
+            val raw = app.post(
+                url,
+                requestBody = wireBody.toRequestBody("application/json;charset=utf-8".toMediaType()),
+                headers = hdrs + extraHeaders
+            ).text
+            // Decrypt encrypted responses. Server returns hex(RC4(json)) for encrypted
+            // endpoints; plain error responses (Spring 500, JSON) are passed through.
+            if (encrypt && raw.isNotBlank() && raw.matches(Regex("^[0-9a-fA-F]+$")) && raw.length % 2 == 0) {
+                return try {
+                    val dec = StoryReelCrypto.decryptHex(raw, rc4)
+                    dbg("POST $url -> [decrypted] ${dec.take(200)}")
+                    dec
+                } catch (e: Exception) {
+                    dbg("POST $url -> [decrypt failed] ${raw.take(120)}")
+                    raw
+                }
+            }
+            dbg("POST $url -> ${raw.take(200)}")
+            return raw
+        }
+
+        var resp = doPost()
         // 20001 = token empty, 20002 = token error → stale/invalid token: re-login once and retry.
         if (!url.contains("/login/") && isTokenError(resp)) {
             dbg("apiPost: token error, clearing + re-authenticating")
             bearerToken = null
             StoryReelSettings.clearAuth()
             authenticate()
-            if (bearerToken != null) {
-                resp = app.post(
-                    url,
-                    requestBody = body.toRequestBody("application/json".toMediaType()),
-                    headers = headers() + extraHeaders
-                ).text
-                dbg("POST(retry) $url -> ${resp.take(200)}")
-            }
+            if (bearerToken != null) resp = doPost()
         }
         return resp
     }
@@ -210,7 +234,7 @@ class StoryReelProvider : MainAPI() {
                         put("seq", seq)
                         put("secretKey", secretKey)
                     }.toString()
-                    val resp = apiPost("$apiBase/$ep", body, mapOf("TraceParam" to traceParam))
+                    val resp = apiPost("$apiBase/$ep", body, mapOf("TraceParam" to traceParam), encrypt = false)
                     extractToken(resp)?.let {
                         bearerToken = it
                         StoryReelSettings.authToken = it

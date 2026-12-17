@@ -467,13 +467,11 @@ class StoryReelProvider : MainAPI() {
                         put("shortPlayName", showName)
                     }.toString()
 
-                    episodes.add(
-                        Episode(
-                            data = epData,
-                            name = "Episode $epNum${if (isLocked) " 🔓" else ""}",
-                            episode = epNum
-                        )
-                    )
+                    episodes.add(newEpisode(epData) {
+                        this.name = "Episode $epNum${if (isLocked) " 🔓" else ""}"
+                        this.season = 1
+                        this.episode = epNum
+                    })
                 }
             }
 
@@ -505,13 +503,11 @@ class StoryReelProvider : MainAPI() {
                             put("shortPlayName", showName)
                         }.toString()
 
-                        episodes.add(
-                            Episode(
-                                data = epData,
-                                name = "Episode $epNum",
-                                episode = epNum
-                            )
-                        )
+                        episodes.add(newEpisode(epData) {
+                            this.name = "Episode $epNum"
+                            this.season = 1
+                            this.episode = epNum
+                        })
                     }
                 }
             }
@@ -544,13 +540,11 @@ class StoryReelProvider : MainAPI() {
                             put("shortPlayName", showName)
                         }.toString()
 
-                        episodes.add(
-                            Episode(
-                                data = epData,
-                                name = "Episode $epNum",
-                                episode = epNum
-                            )
-                        )
+                        episodes.add(newEpisode(epData) {
+                            this.name = "Episode $epNum"
+                            this.season = 1
+                            this.episode = epNum
+                        })
                     }
                 }
             }

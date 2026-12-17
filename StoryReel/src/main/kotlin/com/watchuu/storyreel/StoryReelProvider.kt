@@ -714,11 +714,173 @@ class StoryReelProvider : MainAPI() {
         }
     }
 
+    // ---------------------------------------------------------------- coin farming
+    // ModDailyBonus endpoints: sign-in, watch-time tasks, task-center tasks, app tasks.
+    // All use the same RC4 encryption. Calling these tops up the gold/coin balance
+    // so dramaUnLockByGoldV3 can unlock episodes without hitting the ad-watch cap.
+
+    private var coinsFarmedThisSession = false
+
+    /** Get current coin balance. Returns -1 on failure. */
+    private suspend fun getBalance(): Long {
+        try {
+            val resp = apiPost("$apiBase/hiUser/getUserBalance", "{}")
+            val json = JSONObject(resp)
+            if (json.optInt("status", -1) == 0) {
+                val data = json.optJSONObject("data") ?: return -1
+                val bonus = data.optLong("bonus", data.optLong("gold", data.optLong("coins", -1)))
+                dbg("getBalance: $bonus coins")
+                return bonus
+            }
+        } catch (e: Exception) {
+            dbg("getBalance error: ${e.message}")
+        }
+        return -1
+    }
+
+    /**
+     * Farm all available coins: daily sign-in, watch-time rewards, task-center rewards,
+     * app-task rewards. Called once per session when gold unlock reports insufficient coins.
+     */
+    private suspend fun farmCoins() {
+        if (coinsFarmedThisSession) {
+            dbg("farmCoins: already farmed this session, skipping")
+            return
+        }
+        coinsFarmedThisSession = true
+
+        val balanceBefore = getBalance()
+        dbg("farmCoins: starting, balance=$balanceBefore")
+
+        // 1) Daily sign-in
+        try {
+            val signInfo = apiPost("$apiBase/sig/getSignInfoV3", "{}")
+            dbg("farmCoins: signInfo -> ${signInfo.take(200)}")
+            val signJson = JSONObject(signInfo)
+            if (signJson.optInt("status", -1) == 0) {
+                val data = signJson.optJSONObject("data")
+                val signed = data?.optBoolean("signStatus", data.optInt("signStatus", 0) == 1) ?: false
+                if (!signed) {
+                    // Try to claim the daily sign-in
+                    val claimResp = apiPost("$apiBase/sig/signInV3", "{}")
+                    dbg("farmCoins: signIn -> ${claimResp.take(200)}")
+                }
+            }
+        } catch (e: Exception) {
+            dbg("farmCoins: sign-in error: ${e.message}")
+        }
+
+        // 2) Watch-time task rewards
+        try {
+            val taskConfig = apiPost("$apiBase/hiWatchTimeTask/getTaskConfigV2", "{}")
+            dbg("farmCoins: watchTimeConfig -> ${taskConfig.take(200)}")
+            val taskJson = JSONObject(taskConfig)
+            if (taskJson.optInt("status", -1) == 0) {
+                val data = taskJson.optJSONObject("data")
+                // Try to claim each available task
+                val tasks = data?.optJSONArray("taskList")
+                    ?: data?.optJSONArray("list")
+                    ?: data?.optJSONArray("taskConfigList")
+                if (tasks != null) {
+                    for (i in 0 until tasks.length()) {
+                        val task = tasks.optJSONObject(i) ?: continue
+                        val taskId = task.optString("id", task.optString("taskId", ""))
+                        val canReceive = task.optInt("receiveStatus", task.optInt("status", -1))
+                        // status 1 or 2 typically means reward available
+                        if (taskId.isNotBlank()) {
+                            try {
+                                val claimBody = JSONObject().apply {
+                                    put("taskId", taskId)
+                                }.toString()
+                                val claimResp = apiPost("$apiBase/hiWatchTimeTask/receiveRewardV2", claimBody)
+                                dbg("farmCoins: watchTimeReward($taskId) -> ${claimResp.take(150)}")
+                            } catch (e: Exception) {
+                                dbg("farmCoins: watchTimeReward error: ${e.message}")
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            dbg("farmCoins: watch-time error: ${e.message}")
+        }
+
+        // 3) Task center rewards
+        try {
+            val centerConfig = apiPost("$apiBase/hiTaskCenterConfig/getTaskCenterConfigListV2", "{}")
+            dbg("farmCoins: taskCenter -> ${centerConfig.take(200)}")
+            val centerJson = JSONObject(centerConfig)
+            if (centerJson.optInt("status", -1) == 0) {
+                val data = centerJson.optJSONObject("data")
+                val tasks = data?.optJSONArray("taskList")
+                    ?: data?.optJSONArray("list")
+                    ?: data?.optJSONArray("taskCenterConfigList")
+                if (tasks != null) {
+                    for (i in 0 until tasks.length()) {
+                        val task = tasks.optJSONObject(i) ?: continue
+                        val taskId = task.optString("id", task.optString("taskId", ""))
+                        if (taskId.isNotBlank()) {
+                            try {
+                                val claimBody = JSONObject().apply {
+                                    put("taskId", taskId)
+                                }.toString()
+                                val claimResp = apiPost("$apiBase/hiTaskCenterConfig/receiveRewardsV2", claimBody)
+                                dbg("farmCoins: taskCenterReward($taskId) -> ${claimResp.take(150)}")
+                            } catch (e: Exception) {
+                                dbg("farmCoins: taskCenterReward error: ${e.message}")
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            dbg("farmCoins: task-center error: ${e.message}")
+        }
+
+        // 4) App task rewards
+        try {
+            val appTasks = apiPost("$apiBase/hiAppTask/getAppTaskList", "{}")
+            dbg("farmCoins: appTasks -> ${appTasks.take(200)}")
+            val appJson = JSONObject(appTasks)
+            if (appJson.optInt("status", -1) == 0) {
+                val data = appJson.optJSONObject("data")
+                val tasks = data?.optJSONArray("taskList")
+                    ?: data?.optJSONArray("list")
+                    ?: data?.optJSONArray("appTaskList")
+                if (tasks != null) {
+                    for (i in 0 until tasks.length()) {
+                        val task = tasks.optJSONObject(i) ?: continue
+                        val taskId = task.optString("id", task.optString("taskId", ""))
+                        if (taskId.isNotBlank()) {
+                            try {
+                                val claimBody = JSONObject().apply {
+                                    put("taskId", taskId)
+                                }.toString()
+                                val claimResp = apiPost("$apiBase/hiAppTask/receiveRewards", claimBody)
+                                dbg("farmCoins: appTaskReward($taskId) -> ${claimResp.take(150)}")
+                            } catch (e: Exception) {
+                                dbg("farmCoins: appTaskReward error: ${e.message}")
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            dbg("farmCoins: app-task error: ${e.message}")
+        }
+
+        val balanceAfter = getBalance()
+        dbg("farmCoins: done, balance=$balanceAfter (was $balanceBefore)")
+    }
+
+    // ---------------------------------------------------------------- unlock
+
     /**
      * Unlock a single episode. Tries the GOLD/coins endpoint first
      * (dramaUnLockByGoldV3) — it has no daily cap — then falls back to the
-     * ad-complete bypass (watchAdCompleteV4, capped ~10/day). businessId = episode id.
-     * An "already unlocked" response counts as success.
+     * ad-complete bypass (watchAdCompleteV4, capped ~10/day). If gold reports
+     * insufficient coins (20021), farms all available coin sources and retries.
+     * businessId = episode id. An "already unlocked" response counts as success.
      */
     private suspend fun unlockEpisode(epId: String): Boolean {
         if (StoryReelSettings.isUnlocked(epId)) return true
@@ -736,7 +898,22 @@ class StoryReelProvider : MainAPI() {
                 dbg("unlockEpisode($epId): gold OK (status=$st)")
                 return true
             }
-            dbg("unlockEpisode($epId): gold -> ${resp.take(120)}")
+            // 20021 = insufficient coins → farm and retry once
+            if (st == 20021 || resp.contains("insufficient", true) || resp.contains("recharge", true)) {
+                dbg("unlockEpisode($epId): insufficient coins, farming...")
+                farmCoins()
+                // Retry gold after farming
+                val resp2 = apiPost("$apiBase/hiDrama/dramaUnLockByGoldV3", body)
+                val st2 = try { JSONObject(resp2).optInt("status", -1) } catch (e: Exception) { -1 }
+                if (st2 == 0 || st2 == 20020 || resp2.contains("has been unlocked", true)) {
+                    StoryReelSettings.markUnlocked(epId)
+                    dbg("unlockEpisode($epId): gold OK after farming (status=$st2)")
+                    return true
+                }
+                dbg("unlockEpisode($epId): gold still failed after farming -> ${resp2.take(120)}")
+            } else {
+                dbg("unlockEpisode($epId): gold -> ${resp.take(120)}")
+            }
         } catch (e: Exception) {
             dbg("unlockEpisode($epId): gold error ${e.message}")
         }

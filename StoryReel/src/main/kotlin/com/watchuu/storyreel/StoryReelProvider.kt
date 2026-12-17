@@ -137,11 +137,17 @@ class StoryReelProvider : MainAPI() {
         if (deviceId == null) deviceId = UUID.randomUUID().toString()
         dbg("Auth: starting, deviceId=$deviceId")
 
-        // Method 1: initLogin as tourist — deviceId is REQUIRED in body
+        // Method 1: initLogin as tourist
+        // Error "设备唯一编号不能为空! 唯一编号不能为空" means TWO fields are required:
+        //   deviceCode = device unique code
+        //   uniqueId   = unique identifier (UUID)
+        // The field "deviceId" in the body is WRONG — the API expects deviceCode + uniqueId
         try {
             val body = JSONObject().apply {
                 put("loginType", 7)
-                put("deviceId", deviceId)
+                put("deviceCode", deviceId)
+                put("uniqueId", deviceId)
+                put("deviceUniqueId", deviceId)
                 put("deviceType", 2)
                 put("platform", "android")
                 put("channelCode", "google")
@@ -155,17 +161,17 @@ class StoryReelProvider : MainAPI() {
                 dbg("Auth: GOT TOKEN from initLogin: ${it.take(30)}...")
                 return
             }
-            // Log the full response for debugging
-            dbg("Auth: initLogin no token extracted, full: ${resp.take(500)}")
+            dbg("Auth: initLogin no token, full: ${resp.take(500)}")
         } catch (e: Exception) {
             dbg("Auth: initLogin exception: ${e.message}")
         }
 
-        // Method 2: umbrellaLogin with deviceId in body
+        // Method 2: umbrellaLogin
         try {
             val body = JSONObject().apply {
                 put("loginType", 7)
-                put("deviceId", deviceId)
+                put("deviceCode", deviceId)
+                put("uniqueId", deviceId)
                 put("platform", "android")
             }.toString()
             val resp = apiPost("$apiBase/login/v3/umbrellaLogin", body)
@@ -179,10 +185,11 @@ class StoryReelProvider : MainAPI() {
             dbg("Auth: umbrellaLogin exception: ${e.message}")
         }
 
-        // Method 3: loginMobile with just deviceId (tourist registration)
+        // Method 3: loginMobile
         try {
             val body = JSONObject().apply {
-                put("deviceId", deviceId)
+                put("deviceCode", deviceId)
+                put("uniqueId", deviceId)
                 put("loginType", 7)
             }.toString()
             val resp = apiPost("$apiBase/login/loginMobile", body)
@@ -214,7 +221,8 @@ class StoryReelProvider : MainAPI() {
                 val body = JSONObject().apply {
                     put("loginType", 7)
                     put("loginToken", idToken)
-                    put("deviceId", deviceId)
+                    put("deviceCode", deviceId)
+                    put("uniqueId", deviceId)
                 }.toString()
                 val resp = apiPost("$apiBase/login/v4/initLogin", body)
                 extractToken(resp)?.let {

@@ -42,7 +42,6 @@ class StoryReelProvider : MainAPI() {
     // cached auth
     private var bearerToken: String? = null
     private var deviceId: String? = null
-    private var firebaseIdToken: String? = null
 
     // ---------------------------------------------------------------- logging
 
@@ -55,29 +54,150 @@ class StoryReelProvider : MainAPI() {
 
     // ---------------------------------------------------------------- auth
 
+    /**
+     * Common headers matching the app's CommonParamsInterceptor.
+     * The StoryReel API rejects requests (code=0) without these headers.
+     */
     private fun headers(): Map<String, String> {
         val h = mutableMapOf(
             "Content-Type" to "application/json",
             "Accept" to "application/json",
+            "DeviceId" to (deviceId ?: ""),
+            "Platform" to "android",
+            "AppVersion" to "2.28.0",
+            "LanguageCode" to "en",
+            "DeviceType" to "2",
+            "PackageName" to "com.storyreel.tv.android",
+            "Appid" to "16",
+            "DeviceBrand" to "Amazon",
+            "DeviceModel" to "AFTKA",
+            "Timezone" to java.util.TimeZone.getDefault().id,
+            "countryCode" to "US",
+            "regionCode" to "US",
+            "versionCode" to "2028000",
         )
-        deviceId?.let { h["deviceId"] = it }
-        bearerToken?.let { h["token"] = it }
+        bearerToken?.let { h["Token"] = it }
         return h
     }
 
     /**
-     * Auth flow matching the actual StoryReel app:
-     * 1. Firebase anonymous sign-in → get idToken
-     * 2. POST /login/v4/initLogin to register device and get app token
-     * 3. Fallback: use Firebase idToken as bearer token
+     * Auth flow:
+     * 1. Try initLogin with loginType=7 (anonymous/tourist) and no loginToken
+     *    — this creates a tourist account on the server and returns a token.
+     * 2. If that fails, try deviceUserInfo to register the device.
+     * 3. If Firebase anonymous auth works (not disabled), use that path.
+     * All requests include full common headers matching the real app.
      */
     private suspend fun authenticate() {
         if (bearerToken != null) return
         if (deviceId == null) deviceId = UUID.randomUUID().toString()
-        dbg("Auth: starting Firebase anonymous sign-in")
+        dbg("Auth: starting, deviceId=$deviceId")
 
+        // Method 1: initLogin as tourist (loginType=7, no token)
         try {
-            // Step 1: Firebase anonymous sign-in
+            val initBody = JSONObject().apply {
+                put("loginType", 7)
+            }.toString()
+
+            val initResp = app.post(
+                "$apiBase/login/v4/initLogin",
+                requestBody = initBody.toRequestBody("application/json".toMediaType()),
+                headers = headers()
+            ).text
+            val initJson = JSONObject(initResp)
+            val code = initJson.optInt("code", -1)
+            dbg("Auth: initLogin(type=7) response code=$code msg=${initJson.optString("msg")}")
+
+            if (code == 1) {
+                val data = initJson.optJSONObject("data")
+                val token = data?.optString("token")
+                if (!token.isNullOrBlank()) {
+                    bearerToken = token
+                    dbg("Auth: Got token from initLogin: ${token.take(20)}...")
+                    return
+                }
+            }
+        } catch (e: Exception) {
+            dbg("Auth: initLogin failed: ${e.message}")
+        }
+
+        // Method 2: deviceUserInfo (registers device, may return user info with token)
+        try {
+            val resp = app.post(
+                "$apiBase/hiUser/deviceUserInfo",
+                requestBody = "{}".toRequestBody("application/json".toMediaType()),
+                headers = headers()
+            ).text
+            val json = JSONObject(resp)
+            val code = json.optInt("code", -1)
+            dbg("Auth: deviceUserInfo response code=$code msg=${json.optString("msg")}")
+
+            if (code == 1) {
+                val data = json.optJSONObject("data")
+                val token = data?.optString("token")
+                if (!token.isNullOrBlank()) {
+                    bearerToken = token
+                    dbg("Auth: Got token from deviceUserInfo: ${token.take(20)}...")
+                    return
+                }
+                // Even without token, deviceUserInfo might register us — try initLogin again
+                dbg("Auth: deviceUserInfo ok but no token, retrying initLogin")
+                try {
+                    val initBody = JSONObject().apply {
+                        put("loginType", 7)
+                    }.toString()
+                    val initResp = app.post(
+                        "$apiBase/login/v4/initLogin",
+                        requestBody = initBody.toRequestBody("application/json".toMediaType()),
+                        headers = headers()
+                    ).text
+                    val initJson = JSONObject(initResp)
+                    val retryData = initJson.optJSONObject("data")
+                    val retryToken = retryData?.optString("token")
+                    if (!retryToken.isNullOrBlank()) {
+                        bearerToken = retryToken
+                        dbg("Auth: Got token from initLogin retry: ${retryToken.take(20)}...")
+                        return
+                    }
+                } catch (e: Exception) {
+                    dbg("Auth: initLogin retry failed: ${e.message}")
+                }
+            }
+        } catch (e: Exception) {
+            dbg("Auth: deviceUserInfo failed: ${e.message}")
+        }
+
+        // Method 3: Try umbrellaLogin as tourist
+        try {
+            val umbrellaBody = JSONObject().apply {
+                put("loginType", 7)
+            }.toString()
+
+            val umbrellaResp = app.post(
+                "$apiBase/login/v3/umbrellaLogin",
+                requestBody = umbrellaBody.toRequestBody("application/json".toMediaType()),
+                headers = headers()
+            ).text
+            val umbrellaJson = JSONObject(umbrellaResp)
+            val code = umbrellaJson.optInt("code", -1)
+            dbg("Auth: umbrellaLogin response code=$code")
+
+            if (code == 1) {
+                val data = umbrellaJson.optJSONObject("data")
+                val token = data?.optString("token")
+                if (!token.isNullOrBlank()) {
+                    bearerToken = token
+                    dbg("Auth: Got token from umbrellaLogin: ${token.take(20)}...")
+                    return
+                }
+            }
+        } catch (e: Exception) {
+            dbg("Auth: umbrellaLogin failed: ${e.message}")
+        }
+
+        // Method 4: Firebase anonymous sign-in (may work if not disabled)
+        try {
+            dbg("Auth: trying Firebase anonymous sign-in")
             val fbBody = """{"returnSecureToken":true}"""
             val fbUrl = "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$firebaseApiKey"
             val fbResp = app.post(
@@ -87,125 +207,64 @@ class StoryReelProvider : MainAPI() {
             ).text
             val fbJson = JSONObject(fbResp)
             val idToken = fbJson.optString("idToken")
-            firebaseIdToken = idToken
-            val uid = fbJson.optString("localId")
-            dbg("Auth: Firebase uid=$uid idToken=${idToken.take(20)}...")
+            dbg("Auth: Firebase response: ${if (idToken.isNotBlank()) "got idToken" else fbResp.take(100)}")
 
-            if (idToken.isBlank()) {
-                dbg("Auth: Firebase returned no idToken: $fbResp")
-                // Try tourist mode
-                authenticateTourist()
-                return
-            }
-
-            // Step 2: initLogin
-            try {
+            if (idToken.isNotBlank()) {
+                // Use Firebase token with initLogin
                 val initBody = JSONObject().apply {
-                    put("loginType", 7) // anonymous/firebase
+                    put("loginType", 7)
                     put("loginToken", idToken)
-                    put("deviceId", deviceId)
-                    put("platform", "android")
                 }.toString()
 
                 val initResp = app.post(
                     "$apiBase/login/v4/initLogin",
                     requestBody = initBody.toRequestBody("application/json".toMediaType()),
-                    headers = mapOf(
-                        "Content-Type" to "application/json",
-                        "deviceId" to deviceId!!
-                    )
+                    headers = headers()
                 ).text
                 val initJson = JSONObject(initResp)
-                dbg("Auth: initLogin response code=${initJson.optInt("code")} msg=${initJson.optString("msg")}")
-
                 val data = initJson.optJSONObject("data")
                 val token = data?.optString("token")
                 if (!token.isNullOrBlank()) {
                     bearerToken = token
-                    dbg("Auth: Got app token from initLogin: ${token.take(20)}...")
+                    dbg("Auth: Got app token via Firebase+initLogin: ${token.take(20)}...")
                     return
                 }
-            } catch (e: Exception) {
-                dbg("Auth: initLogin failed: ${e.message}")
-            }
 
-            // Step 3: Try umbrella login
-            try {
-                val umbrellaBody = JSONObject().apply {
-                    put("loginType", 7)
-                    put("loginToken", idToken)
-                    put("deviceId", deviceId)
-                }.toString()
-
-                val umbrellaResp = app.post(
-                    "$apiBase/login/v3/umbrellaLogin",
-                    requestBody = umbrellaBody.toRequestBody("application/json".toMediaType()),
-                    headers = mapOf(
-                        "Content-Type" to "application/json",
-                        "deviceId" to deviceId!!
-                    )
-                ).text
-                val umbrellaJson = JSONObject(umbrellaResp)
-                dbg("Auth: umbrellaLogin response code=${umbrellaJson.optInt("code")}")
-
-                val data = umbrellaJson.optJSONObject("data")
-                val token = data?.optString("token")
-                if (!token.isNullOrBlank()) {
-                    bearerToken = token
-                    dbg("Auth: Got app token from umbrellaLogin: ${token.take(20)}...")
-                    return
-                }
-            } catch (e: Exception) {
-                dbg("Auth: umbrellaLogin failed: ${e.message}")
-            }
-
-            // Step 4: Use Firebase idToken as fallback bearer
-            bearerToken = idToken
-            dbg("Auth: Using Firebase idToken as bearer token (fallback)")
-
-        } catch (e: Exception) {
-            dbg("Auth: Firebase auth failed: ${e.message}")
-            // Final fallback: tourist mode
-            authenticateTourist()
-        }
-    }
-
-    /**
-     * Tourist (anonymous device) auth — no Firebase needed.
-     */
-    private suspend fun authenticateTourist() {
-        dbg("Auth: Trying tourist mode")
-        try {
-            val body = JSONObject().apply {
-                put("deviceId", deviceId)
-                put("platform", "android")
-            }.toString()
-
-            val resp = app.post(
-                "$apiBase/hiUser/deviceUserInfo",
-                requestBody = body.toRequestBody("application/json".toMediaType()),
-                headers = mapOf(
-                    "Content-Type" to "application/json",
-                    "deviceId" to deviceId!!
-                )
-            ).text
-            val json = JSONObject(resp)
-            dbg("Auth: deviceUserInfo response code=${json.optInt("code")}")
-
-            val data = json.optJSONObject("data")
-            val token = data?.optString("token")
-            if (!token.isNullOrBlank()) {
-                bearerToken = token
-                dbg("Auth: Tourist token: ${token.take(20)}...")
+                // Use Firebase idToken as direct bearer
+                bearerToken = idToken
+                dbg("Auth: Using Firebase idToken directly")
                 return
             }
         } catch (e: Exception) {
-            dbg("Auth: Tourist mode failed: ${e.message}")
+            dbg("Auth: Firebase auth failed: ${e.message}")
         }
 
-        // Last resort — set a fake token to avoid null
-        bearerToken = "tourist_${deviceId}"
-        dbg("Auth: Using synthetic tourist token")
+        // Method 5: Try getUserInfo with device headers (might return session)
+        try {
+            val resp = app.post(
+                "$apiBase/login/v4/getUserInfo",
+                requestBody = "{}".toRequestBody("application/json".toMediaType()),
+                headers = headers()
+            ).text
+            val json = JSONObject(resp)
+            val code = json.optInt("code", -1)
+            dbg("Auth: getUserInfo response code=$code")
+
+            if (code == 1) {
+                val data = json.optJSONObject("data")
+                val token = data?.optString("token")
+                if (!token.isNullOrBlank()) {
+                    bearerToken = token
+                    dbg("Auth: Got token from getUserInfo: ${token.take(20)}...")
+                    return
+                }
+            }
+        } catch (e: Exception) {
+            dbg("Auth: getUserInfo failed: ${e.message}")
+        }
+
+        // Last resort — no token, but try requests anyway with just headers
+        dbg("Auth: All methods exhausted, proceeding without token")
     }
 
     // ---------------------------------------------------------------- home

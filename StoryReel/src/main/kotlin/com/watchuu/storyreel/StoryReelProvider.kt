@@ -39,6 +39,9 @@ class StoryReelProvider : MainAPI() {
     private val firebaseApiKey = "AIzaSyCwhdrh3fhkwN5rNzXNrMqnkIx_ivUNO_c"
     private var apiBase = "https://prod-api.storyreel.life/prod-api/16/app"
 
+    // androidVersion header value — MUST match the value used in the login signature concat
+    private val APP_VERSION = "2.28.0"
+
     // cached auth
     private var bearerToken: String? = null
     private var deviceId: String? = null
@@ -80,7 +83,7 @@ class StoryReelProvider : MainAPI() {
             "timeZone" to java.util.TimeZone.getDefault().id,
             "model" to "AFTKA",
             "systemVersion" to "9",
-            "androidVersion" to "2.28.0",
+            "androidVersion" to APP_VERSION,
             "mcc" to "310",
             "environment" to "prod",
             "buildValue" to "2028000",
@@ -99,11 +102,11 @@ class StoryReelProvider : MainAPI() {
     /**
      * Helper to POST JSON and return raw text, logging truncated response.
      */
-    private suspend fun apiPost(url: String, body: String = "{}"): String {
+    private suspend fun apiPost(url: String, body: String = "{}", extraHeaders: Map<String, String> = emptyMap()): String {
         val resp = app.post(
             url,
             requestBody = body.toRequestBody("application/json".toMediaType()),
-            headers = headers()
+            headers = headers() + extraHeaders
         ).text
         dbg("POST $url -> ${resp.take(200)}")
         return resp
@@ -143,62 +146,48 @@ class StoryReelProvider : MainAPI() {
     } catch (e: Exception) { false }
 
     /**
-     * Auth flow — EXACT replication of the app's tourist login.
+     * Auth flow — EXACT replication of the app's signed tourist login.
      *
-     * Reverse-engineered from the retrofit interface (ca$ur.V):
-     *   @FormUrlEncoded @POST("prod-api/16/app/login/v4/initLogin")
-     *   V(@Field("deviceCode") String, @Field("seq") String, @Field("secretKey") String)
+     * initLogin is @FormUrlEncoded(deviceCode, seq, secretKey) but the interceptor
+     * (wis) converts it to JSON on the wire (plain form gets 415), and signs it:
      *
-     * From AccountRemoteStore.createTourist + ReelAccountRepo.createTourist$1:
-     *   deviceCode = ReelDeviceHelper.getDeviceId()  → persistent device UUID
-     *   seq        = UUID.randomUUID().toString()    → fresh random UUID (the "唯一编号")
-     *   secretKey  = encryption key, or "" if null   → "" works for tourist login
+     *   rc4key     = random 32 chars
+     *   secretKey  = Base64(RSA/PKCS1(rc4key, serverPubKey))          [t5.ova.ova]
+     *   concat     = deviceCode + seq + secretKey + androidVersion    [form values + androidVersion]
+     *   TraceParam = hex(RC4(MD5hex(concat), rc4key))                 [t5.ov.to(t5.to.ur(concat), rc4key)]
      *
-     * Server validation (confirmed via error messages):
-     *   "设备唯一编号不能为空"  → deviceCode must be present
-     *   "唯一编号不能为空,正常是uuid" → seq must be a UUID  ← THIS was missing before
-     * Success is status == 0 (ApiFactory.sce).
+     * TraceParam goes in as an HTTP header. Success is status == 0.
      */
     private suspend fun authenticate() {
         if (bearerToken != null) return
         if (deviceId == null) deviceId = UUID.randomUUID().toString()
         dbg("Auth: starting, deviceCode=$deviceId")
 
-        // initLogin tourist — the real app's exact request
-        try {
-            val body = JSONObject().apply {
-                put("deviceCode", deviceId)
-                put("seq", UUID.randomUUID().toString())
-                put("secretKey", "")
-            }.toString()
-            val resp = apiPost("$apiBase/login/v4/initLogin", body)
-            extractToken(resp)?.let {
-                bearerToken = it
-                dbg("Auth: GOT TOKEN from initLogin: ${it.take(30)}...")
-                return
+        val endpoints = listOf(
+            "login/v4/initLogin",
+            "login/v3/umbrellaLogin",
+            "login/loginMobile"
+        )
+        for (ep in endpoints) {
+            try {
+                val seq = UUID.randomUUID().toString()
+                val (secretKey, traceParam) =
+                    StoryReelCrypto.buildLoginSignature(deviceId!!, seq, APP_VERSION)
+                val body = JSONObject().apply {
+                    put("deviceCode", deviceId)
+                    put("seq", seq)
+                    put("secretKey", secretKey)
+                }.toString()
+                val resp = apiPost("$apiBase/$ep", body, mapOf("TraceParam" to traceParam))
+                extractToken(resp)?.let {
+                    bearerToken = it
+                    dbg("Auth: GOT TOKEN from $ep: ${it.take(30)}...")
+                    return
+                }
+                dbg("Auth: $ep -> ${resp.take(300)}")
+            } catch (e: Exception) {
+                dbg("Auth: $ep error: ${e.message}")
             }
-            dbg("Auth: initLogin -> ${resp.take(300)}")
-        } catch (e: Exception) {
-            dbg("Auth: initLogin error: ${e.message}")
-        }
-
-        // Fallback: form-urlencoded body (matches the app's @FormUrlEncoded exactly)
-        try {
-            val seq = UUID.randomUUID().toString()
-            val formBody = "deviceCode=$deviceId&seq=$seq&secretKey="
-            val resp = app.post(
-                "$apiBase/login/v4/initLogin",
-                requestBody = formBody.toRequestBody("application/x-www-form-urlencoded".toMediaType()),
-                headers = headers().filterKeys { it != "Content-Type" }
-            ).text
-            dbg("Auth: initLogin(form) -> ${resp.take(300)}")
-            extractToken(resp)?.let {
-                bearerToken = it
-                dbg("Auth: GOT TOKEN from initLogin(form): ${it.take(30)}...")
-                return
-            }
-        } catch (e: Exception) {
-            dbg("Auth: initLogin(form) error: ${e.message}")
         }
 
         dbg("Auth: ALL METHODS FAILED — will try data endpoints without token")

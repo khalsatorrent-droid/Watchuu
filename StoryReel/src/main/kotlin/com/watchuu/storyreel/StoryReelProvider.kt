@@ -81,12 +81,47 @@ class StoryReelProvider : MainAPI() {
     }
 
     /**
-     * Auth flow:
-     * 1. Try initLogin with loginType=7 (anonymous/tourist) and no loginToken
-     *    — this creates a tourist account on the server and returns a token.
-     * 2. If that fails, try deviceUserInfo to register the device.
-     * 3. If Firebase anonymous auth works (not disabled), use that path.
-     * All requests include full common headers matching the real app.
+     * Helper to POST JSON and return raw text, logging truncated response.
+     */
+    private suspend fun apiPost(url: String, body: String = "{}"): String {
+        val resp = app.post(
+            url,
+            requestBody = body.toRequestBody("application/json".toMediaType()),
+            headers = headers()
+        ).text
+        dbg("POST $url -> ${resp.take(200)}")
+        return resp
+    }
+
+    /**
+     * Helper to GET and return raw text, logging truncated response.
+     */
+    private suspend fun apiGet(url: String): String {
+        val resp = app.get(url, headers = headers()).text
+        dbg("GET $url -> ${resp.take(200)}")
+        return resp
+    }
+
+    /**
+     * Extract token from a standard API response JSON.
+     */
+    private fun extractToken(resp: String): String? {
+        return try {
+            val json = JSONObject(resp)
+            val code = json.optInt("code", -1)
+            if (code == 1) {
+                val data = json.optJSONObject("data")
+                data?.optString("token")?.takeIf { it.isNotBlank() }
+            } else null
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Auth flow — tries multiple methods to get an API token.
+     * Logs raw responses for debugging since code=-1 means
+     * the response may not be valid JSON or may lack a code field.
      */
     private suspend fun authenticate() {
         if (bearerToken != null) return
@@ -95,109 +130,45 @@ class StoryReelProvider : MainAPI() {
 
         // Method 1: initLogin as tourist (loginType=7, no token)
         try {
-            val initBody = JSONObject().apply {
-                put("loginType", 7)
-            }.toString()
-
-            val initResp = app.post(
-                "$apiBase/login/v4/initLogin",
-                requestBody = initBody.toRequestBody("application/json".toMediaType()),
-                headers = headers()
-            ).text
-            val initJson = JSONObject(initResp)
-            val code = initJson.optInt("code", -1)
-            dbg("Auth: initLogin(type=7) response code=$code msg=${initJson.optString("msg")}")
-
-            if (code == 1) {
-                val data = initJson.optJSONObject("data")
-                val token = data?.optString("token")
-                if (!token.isNullOrBlank()) {
-                    bearerToken = token
-                    dbg("Auth: Got token from initLogin: ${token.take(20)}...")
-                    return
-                }
+            val body = JSONObject().apply { put("loginType", 7) }.toString()
+            val resp = apiPost("$apiBase/login/v4/initLogin", body)
+            extractToken(resp)?.let {
+                bearerToken = it
+                dbg("Auth: token from initLogin: ${it.take(20)}...")
+                return
             }
         } catch (e: Exception) {
-            dbg("Auth: initLogin failed: ${e.message}")
+            dbg("Auth: initLogin exception: ${e.message}")
         }
 
-        // Method 2: deviceUserInfo (registers device, may return user info with token)
+        // Method 2: deviceUserInfo
         try {
-            val resp = app.post(
-                "$apiBase/hiUser/deviceUserInfo",
-                requestBody = "{}".toRequestBody("application/json".toMediaType()),
-                headers = headers()
-            ).text
-            val json = JSONObject(resp)
-            val code = json.optInt("code", -1)
-            dbg("Auth: deviceUserInfo response code=$code msg=${json.optString("msg")}")
-
-            if (code == 1) {
-                val data = json.optJSONObject("data")
-                val token = data?.optString("token")
-                if (!token.isNullOrBlank()) {
-                    bearerToken = token
-                    dbg("Auth: Got token from deviceUserInfo: ${token.take(20)}...")
-                    return
-                }
-                // Even without token, deviceUserInfo might register us — try initLogin again
-                dbg("Auth: deviceUserInfo ok but no token, retrying initLogin")
-                try {
-                    val initBody = JSONObject().apply {
-                        put("loginType", 7)
-                    }.toString()
-                    val initResp = app.post(
-                        "$apiBase/login/v4/initLogin",
-                        requestBody = initBody.toRequestBody("application/json".toMediaType()),
-                        headers = headers()
-                    ).text
-                    val initJson = JSONObject(initResp)
-                    val retryData = initJson.optJSONObject("data")
-                    val retryToken = retryData?.optString("token")
-                    if (!retryToken.isNullOrBlank()) {
-                        bearerToken = retryToken
-                        dbg("Auth: Got token from initLogin retry: ${retryToken.take(20)}...")
-                        return
-                    }
-                } catch (e: Exception) {
-                    dbg("Auth: initLogin retry failed: ${e.message}")
-                }
+            val resp = apiPost("$apiBase/hiUser/deviceUserInfo")
+            extractToken(resp)?.let {
+                bearerToken = it
+                dbg("Auth: token from deviceUserInfo: ${it.take(20)}...")
+                return
             }
         } catch (e: Exception) {
-            dbg("Auth: deviceUserInfo failed: ${e.message}")
+            dbg("Auth: deviceUserInfo exception: ${e.message}")
         }
 
-        // Method 3: Try umbrellaLogin as tourist
+        // Method 3: umbrellaLogin
         try {
-            val umbrellaBody = JSONObject().apply {
-                put("loginType", 7)
-            }.toString()
-
-            val umbrellaResp = app.post(
-                "$apiBase/login/v3/umbrellaLogin",
-                requestBody = umbrellaBody.toRequestBody("application/json".toMediaType()),
-                headers = headers()
-            ).text
-            val umbrellaJson = JSONObject(umbrellaResp)
-            val code = umbrellaJson.optInt("code", -1)
-            dbg("Auth: umbrellaLogin response code=$code")
-
-            if (code == 1) {
-                val data = umbrellaJson.optJSONObject("data")
-                val token = data?.optString("token")
-                if (!token.isNullOrBlank()) {
-                    bearerToken = token
-                    dbg("Auth: Got token from umbrellaLogin: ${token.take(20)}...")
-                    return
-                }
+            val body = JSONObject().apply { put("loginType", 7) }.toString()
+            val resp = apiPost("$apiBase/login/v3/umbrellaLogin", body)
+            extractToken(resp)?.let {
+                bearerToken = it
+                dbg("Auth: token from umbrellaLogin: ${it.take(20)}...")
+                return
             }
         } catch (e: Exception) {
-            dbg("Auth: umbrellaLogin failed: ${e.message}")
+            dbg("Auth: umbrellaLogin exception: ${e.message}")
         }
 
-        // Method 4: Firebase anonymous sign-in (may work if not disabled)
+        // Method 4: Firebase anonymous sign-in
         try {
-            dbg("Auth: trying Firebase anonymous sign-in")
+            dbg("Auth: trying Firebase")
             val fbBody = """{"returnSecureToken":true}"""
             val fbUrl = "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$firebaseApiKey"
             val fbResp = app.post(
@@ -205,66 +176,33 @@ class StoryReelProvider : MainAPI() {
                 requestBody = fbBody.toRequestBody("application/json".toMediaType()),
                 headers = mapOf("Content-Type" to "application/json")
             ).text
+            dbg("Auth: Firebase -> ${fbResp.take(150)}")
             val fbJson = JSONObject(fbResp)
             val idToken = fbJson.optString("idToken")
-            dbg("Auth: Firebase response: ${if (idToken.isNotBlank()) "got idToken" else fbResp.take(100)}")
 
             if (idToken.isNotBlank()) {
-                // Use Firebase token with initLogin
-                val initBody = JSONObject().apply {
+                // Try initLogin with Firebase token
+                val body = JSONObject().apply {
                     put("loginType", 7)
                     put("loginToken", idToken)
                 }.toString()
-
-                val initResp = app.post(
-                    "$apiBase/login/v4/initLogin",
-                    requestBody = initBody.toRequestBody("application/json".toMediaType()),
-                    headers = headers()
-                ).text
-                val initJson = JSONObject(initResp)
-                val data = initJson.optJSONObject("data")
-                val token = data?.optString("token")
-                if (!token.isNullOrBlank()) {
-                    bearerToken = token
-                    dbg("Auth: Got app token via Firebase+initLogin: ${token.take(20)}...")
+                val resp = apiPost("$apiBase/login/v4/initLogin", body)
+                extractToken(resp)?.let {
+                    bearerToken = it
+                    dbg("Auth: token from Firebase+initLogin: ${it.take(20)}...")
                     return
                 }
-
-                // Use Firebase idToken as direct bearer
+                // Use Firebase idToken directly
                 bearerToken = idToken
-                dbg("Auth: Using Firebase idToken directly")
+                dbg("Auth: using Firebase idToken directly")
                 return
             }
         } catch (e: Exception) {
-            dbg("Auth: Firebase auth failed: ${e.message}")
+            dbg("Auth: Firebase exception: ${e.message}")
         }
 
-        // Method 5: Try getUserInfo with device headers (might return session)
-        try {
-            val resp = app.post(
-                "$apiBase/login/v4/getUserInfo",
-                requestBody = "{}".toRequestBody("application/json".toMediaType()),
-                headers = headers()
-            ).text
-            val json = JSONObject(resp)
-            val code = json.optInt("code", -1)
-            dbg("Auth: getUserInfo response code=$code")
-
-            if (code == 1) {
-                val data = json.optJSONObject("data")
-                val token = data?.optString("token")
-                if (!token.isNullOrBlank()) {
-                    bearerToken = token
-                    dbg("Auth: Got token from getUserInfo: ${token.take(20)}...")
-                    return
-                }
-            }
-        } catch (e: Exception) {
-            dbg("Auth: getUserInfo failed: ${e.message}")
-        }
-
-        // Last resort — no token, but try requests anyway with just headers
-        dbg("Auth: All methods exhausted, proceeding without token")
+        // Method 5: Try without auth — some endpoints may work
+        dbg("Auth: all methods exhausted, trying without token")
     }
 
     // ---------------------------------------------------------------- home
@@ -282,17 +220,25 @@ class StoryReelProvider : MainAPI() {
         val shows = mutableListOf<SearchResponse>()
 
         try {
-            // Get home tabs data
+            // Get home tabs data — use POST with JSON body (matching the app)
             val tabId = when (request.name) {
                 "Hot" -> "2"
                 "New" -> "3"
                 else -> "1" // Home tab
             }
 
-            val url = "$apiBase/homeData/getTabHomeData?tabId=$tabId&page=${page + 1}&pageSize=30"
-            val resp = app.get(url, headers = headers()).text
-            val json = JSONObject(resp)
-            dbg("MainPage: response code=${json.optInt("code")}")
+            val homeBody = JSONObject().apply {
+                put("tabId", tabId.toInt())
+                put("page", page + 1)
+                put("pageSize", 30)
+            }.toString()
+
+            val respText = apiPost("$apiBase/homeData/getTabHomeData", homeBody)
+            val json = try { JSONObject(respText) } catch (e: Exception) {
+                dbg("MainPage: response not JSON: ${respText.take(300)}")
+                JSONObject()
+            }
+            dbg("MainPage: response code=${json.optInt("code", -1)}")
 
             val data = json.optJSONObject("data")
 
@@ -332,11 +278,8 @@ class StoryReelProvider : MainAPI() {
             // If home data didn't work, try getHomeClassList for categories
             if (shows.isEmpty()) {
                 dbg("MainPage: home data empty, trying class list")
-                val classResp = app.get(
-                    "$apiBase/homeData/getHomeClassList",
-                    headers = headers()
-                ).text
-                val classJson = JSONObject(classResp)
+                val classResp = apiPost("$apiBase/homeData/getHomeClassList")
+                val classJson = try { JSONObject(classResp) } catch (e: Exception) { JSONObject() }
                 val classList = classJson.optJSONObject("data")?.optJSONArray("list")
                 if (classList != null) {
                     for (i in 0 until classList.length()) {
@@ -344,11 +287,13 @@ class StoryReelProvider : MainAPI() {
                         val classId = cls.optString("id", "")
                         if (classId.isNotBlank()) {
                             try {
-                                val listResp = app.get(
-                                    "$apiBase/homeData/getShortPlayListByClassId?classId=$classId&page=1&pageSize=20",
-                                    headers = headers()
-                                ).text
-                                val listJson = JSONObject(listResp)
+                                val classBody = JSONObject().apply {
+                                    put("classId", classId)
+                                    put("page", 1)
+                                    put("pageSize", 20)
+                                }.toString()
+                                val listResp = apiPost("$apiBase/homeData/getShortPlayListByClassId", classBody)
+                                val listJson = try { JSONObject(listResp) } catch (e: Exception) { JSONObject() }
                                 val listData = listJson.optJSONObject("data")?.optJSONArray("list")
                                 if (listData != null) {
                                     for (j in 0 until listData.length()) {
@@ -367,11 +312,8 @@ class StoryReelProvider : MainAPI() {
             // Final fallback: try search with empty query to list popular
             if (shows.isEmpty()) {
                 dbg("MainPage: all methods empty, trying popular search")
-                val searchResp = app.get(
-                    "$apiBase/search/searchRankingV2",
-                    headers = headers()
-                ).text
-                val searchJson = JSONObject(searchResp)
+                val searchResp = apiPost("$apiBase/search/searchRankingV2")
+                val searchJson = try { JSONObject(searchResp) } catch (e: Exception) { JSONObject() }
                 val searchData = searchJson.optJSONObject("data")
                 val topList = searchData?.optJSONArray("topResponseList")
                     ?: searchData?.optJSONArray("list")
@@ -413,13 +355,9 @@ class StoryReelProvider : MainAPI() {
                 put("pageSize", 50)
             }.toString()
 
-            val resp = app.post(
-                "$apiBase/search/searchPageV2",
-                requestBody = searchBody.toRequestBody("application/json".toMediaType()),
-                headers = headers()
-            ).text
-            val json = JSONObject(resp)
-            dbg("Search: searchPageV2 response code=${json.optInt("code")}")
+            val resp = apiPost("$apiBase/search/searchPageV2", searchBody)
+            val json = try { JSONObject(resp) } catch (e: Exception) { JSONObject() }
+            dbg("Search: searchPageV2 response code=${json.optInt("code", -1)}")
 
             val data = json.optJSONObject("data")
             val shortPlays = data?.optJSONArray("shortPlays")
@@ -441,12 +379,8 @@ class StoryReelProvider : MainAPI() {
                     put("pageSize", 50)
                 }.toString()
 
-                val v1Resp = app.post(
-                    "$apiBase/search/searchPage",
-                    requestBody = v1Body.toRequestBody("application/json".toMediaType()),
-                    headers = headers()
-                ).text
-                val v1Json = JSONObject(v1Resp)
+                val v1Resp = apiPost("$apiBase/search/searchPage", v1Body)
+                val v1Json = try { JSONObject(v1Resp) } catch (e: Exception) { JSONObject() }
                 val v1Data = v1Json.optJSONObject("data")
                 val v1List = v1Data?.optJSONArray("shortPlays")
                     ?: v1Data?.optJSONArray("list")
@@ -473,13 +407,11 @@ class StoryReelProvider : MainAPI() {
         val shortPlayId = url.substringAfterLast("/")
         dbg("Load: shortPlayId=$shortPlayId")
 
-        // Get show details
-        val detailResp = app.get(
-            "$apiBase/hiShortPlay/shortPlayDetail?shortPlayId=$shortPlayId",
-            headers = headers()
-        ).text
-        val detailJson = JSONObject(detailResp)
-        dbg("Load: shortPlayDetail response code=${detailJson.optInt("code")}")
+        // Get show details (POST with body)
+        val detailBody = JSONObject().apply { put("shortPlayId", shortPlayId) }.toString()
+        val detailResp = apiPost("$apiBase/hiShortPlay/shortPlayDetail", detailBody)
+        val detailJson = try { JSONObject(detailResp) } catch (e: Exception) { JSONObject() }
+        dbg("Load: shortPlayDetail response code=${detailJson.optInt("code", -1)}")
 
         val data = detailJson.optJSONObject("data") ?: JSONObject()
 
@@ -496,12 +428,14 @@ class StoryReelProvider : MainAPI() {
 
         try {
             // Try dramaListV5
-            val dramaResp = app.get(
-                "$apiBase/hiDrama/dramaListV5?shortPlayId=$shortPlayId&page=1&pageSize=500",
-                headers = headers()
-            ).text
-            val dramaJson = JSONObject(dramaResp)
-            dbg("Load: dramaListV5 response code=${dramaJson.optInt("code")}")
+            val dramaBody = JSONObject().apply {
+                put("shortPlayId", shortPlayId)
+                put("page", 1)
+                put("pageSize", 500)
+            }.toString()
+            val dramaResp = apiPost("$apiBase/hiDrama/dramaListV5", dramaBody)
+            val dramaJson = try { JSONObject(dramaResp) } catch (e: Exception) { JSONObject() }
+            dbg("Load: dramaListV5 response code=${dramaJson.optInt("code", -1)}")
 
             val dramaData = dramaJson.optJSONObject("data")
             val dramaList = dramaData?.optJSONArray("dramaListResponseList")
@@ -537,11 +471,9 @@ class StoryReelProvider : MainAPI() {
             // If dramaListV5 didn't work, try dramaDetailV3
             if (episodes.isEmpty()) {
                 dbg("Load: dramaListV5 empty, trying dramaDetailV3")
-                val ddResp = app.get(
-                    "$apiBase/hiDrama/dramaDetailV3?shortPlayId=$shortPlayId",
-                    headers = headers()
-                ).text
-                val ddJson = JSONObject(ddResp)
+                val ddBody = JSONObject().apply { put("shortPlayId", shortPlayId) }.toString()
+                val ddResp = apiPost("$apiBase/hiDrama/dramaDetailV3", ddBody)
+                val ddJson = try { JSONObject(ddResp) } catch (e: Exception) { JSONObject() }
                 val ddData = ddJson.optJSONObject("data")
                 val ddList = ddData?.optJSONArray("dramaList")
                     ?: ddData?.optJSONArray("list")
@@ -574,11 +506,13 @@ class StoryReelProvider : MainAPI() {
             // Final fallback: try playSlideV3
             if (episodes.isEmpty()) {
                 dbg("Load: trying playSlideV3 fallback")
-                val playResp = app.get(
-                    "$apiBase/forYou/playSlideV3?shortPlayId=$shortPlayId&page=1&pageSize=500",
-                    headers = headers()
-                ).text
-                val playJson = JSONObject(playResp)
+                val playBody = JSONObject().apply {
+                    put("shortPlayId", shortPlayId)
+                    put("page", 1)
+                    put("pageSize", 500)
+                }.toString()
+                val playResp = apiPost("$apiBase/forYou/playSlideV3", playBody)
+                val playJson = try { JSONObject(playResp) } catch (e: Exception) { JSONObject() }
                 val playData = playJson.optJSONObject("data")
                 val playList = playData?.optJSONArray("list")
                     ?: playData?.optJSONArray("episodes")
@@ -677,11 +611,12 @@ class StoryReelProvider : MainAPI() {
             // Try dramaDetailV3 for this specific episode
             if (epId.isNotBlank()) {
                 try {
-                    val ddResp = app.get(
-                        "$apiBase/hiDrama/dramaDetailV3?shortPlayId=$shortPlayId&dramaId=$epId",
-                        headers = headers()
-                    ).text
-                    val ddJson = JSONObject(ddResp)
+                    val ddBody = JSONObject().apply {
+                        put("shortPlayId", shortPlayId)
+                        put("dramaId", epId)
+                    }.toString()
+                    val ddResp = apiPost("$apiBase/hiDrama/dramaDetailV3", ddBody)
+                    val ddJson = try { JSONObject(ddResp) } catch (e: Exception) { JSONObject() }
                     val ddData = ddJson.optJSONObject("data")
                     videoUrlStr = ddData?.optString("videoUrl", "") ?: ""
                     if (videoUrlStr.isNotBlank()) {
@@ -702,12 +637,8 @@ class StoryReelProvider : MainAPI() {
                     put("episodeNum", episodeNum)
                 }.toString()
 
-                val resp = app.post(
-                    "$apiBase/forYou/playSlideV3",
-                    requestBody = body.toRequestBody("application/json".toMediaType()),
-                    headers = headers()
-                ).text
-                val json = JSONObject(resp)
+                val resp = apiPost("$apiBase/forYou/playSlideV3", body)
+                val json = try { JSONObject(resp) } catch (e: Exception) { JSONObject() }
                 val data = json.optJSONObject("data")
 
                 // Try to find the specific episode
@@ -747,12 +678,8 @@ class StoryReelProvider : MainAPI() {
                     put("episodeNum", episodeNum)
                 }.toString()
 
-                val resp = app.post(
-                    "$apiBase/forYou/encrypt/playSlideV3",
-                    requestBody = body.toRequestBody("application/json".toMediaType()),
-                    headers = headers()
-                ).text
-                val json = JSONObject(resp)
+                val resp = apiPost("$apiBase/forYou/encrypt/playSlideV3", body)
+                val json = try { JSONObject(resp) } catch (e: Exception) { JSONObject() }
                 val data = json.optJSONObject("data")
 
                 val list = data?.optJSONArray("list") ?: data?.optJSONArray("episodes")
@@ -775,11 +702,13 @@ class StoryReelProvider : MainAPI() {
         if (linksFound == 0 && shortPlayId.isNotBlank()) {
             try {
                 dbg("LoadLinks: re-fetching via dramaListV5")
-                val resp = app.get(
-                    "$apiBase/hiDrama/dramaListV5?shortPlayId=$shortPlayId&page=1&pageSize=500",
-                    headers = headers()
-                ).text
-                val json = JSONObject(resp)
+                val dlBody = JSONObject().apply {
+                    put("shortPlayId", shortPlayId)
+                    put("page", 1)
+                    put("pageSize", 500)
+                }.toString()
+                val resp = apiPost("$apiBase/hiDrama/dramaListV5", dlBody)
+                val json = try { JSONObject(resp) } catch (e: Exception) { JSONObject() }
                 val list = json.optJSONObject("data")?.optJSONArray("dramaListResponseList")
                     ?: json.optJSONObject("data")?.optJSONArray("list")
 

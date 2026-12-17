@@ -472,9 +472,13 @@ class StoryReelProvider : MainAPI() {
         val data = detailJson.optJSONObject("data") ?: JSONObject()
 
         val showName = data.optString("shortPlayName", data.optString("title", "Unknown"))
-        val coverUrl = data.optString("coverUrl", "")
-        val description = data.optString("description", data.optString("introduction", ""))
-        val totalEpisodes = data.optInt("totalEpisodeNum", 0)
+        val coverUrl = listOf("coverId", "frameExtractionCover", "coverUrl", "cover")
+            .map { data.optString(it, "") }
+            .firstOrNull { it.startsWith("http") } ?: ""
+        val description = listOf("summary", "description", "introduction", "recommendContent")
+            .map { data.optString(it, "") }
+            .firstOrNull { it.isNotBlank() } ?: ""
+        val totalEpisodes = data.optInt("totalEpisodeNum", data.optInt("episodeTotal", 0))
         val score = data.optString("score", "")
 
         dbg("Load: name=$showName totalEpisodes=$totalEpisodes")
@@ -505,7 +509,8 @@ class StoryReelProvider : MainAPI() {
                     val epNum = ep.optInt("episodeNum", i + 1)
                     val epId = ep.optString("id", ep.optString("dramaId", "$i"))
                     val videoUrl = ep.optString("videoUrl", "")
-                    val isLocked = ep.optBoolean("isLock", false) || ep.optBoolean("isVip", false)
+                    // lock: 2 = locked, 1 = unlocked (ReelEpisode.STATUS_LOCKED)
+                    val isLocked = ep.optInt("lock", 1) == 2
 
                     // Store the full episode data as JSON in the episode data field
                     val epData = JSONObject().apply {
@@ -658,145 +663,55 @@ class StoryReelProvider : MainAPI() {
         var videoUrlStr = epJson.optString("videoUrl", "")
         val showName = epJson.optString("shortPlayName", "StoryReel")
 
-        dbg("LoadLinks: shortPlayId=$shortPlayId ep=$episodeNum id=$epId videoUrl=${videoUrlStr.take(100)}")
+        dbg("LoadLinks: shortPlayId=$shortPlayId ep=$episodeNum id=$epId")
 
         var linksFound = 0
 
-        // Method 1: Parse videoUrl JSON (contains 480p/720p/1080p HLS links)
+        // If dramaListV5 happened to include a videoUrl, use it directly.
         if (videoUrlStr.isNotBlank()) {
             linksFound += extractFromVideoUrl(videoUrlStr, showName, episodeNum, callback)
         }
 
-        // Method 2: If no links from stored data, re-fetch the episode
-        if (linksFound == 0 && shortPlayId.isNotBlank()) {
-            dbg("LoadLinks: re-fetching episode data")
-
-            // Try dramaDetailV3 for this specific episode
-            if (epId.isNotBlank()) {
-                try {
-                    val ddBody = JSONObject().apply {
-                        put("scene", "1")
-                        put("businessId", shortPlayId)
-                        put("videoType", "0")
-                    }.toString()
-                    val ddResp = apiPost("$apiBase/hiDrama/dramaDetailV3", ddBody)
-                    val ddJson = try { JSONObject(ddResp) } catch (e: Exception) { JSONObject() }
-                    val ddData = ddJson.optJSONObject("data")
-                    videoUrlStr = ddData?.optString("videoUrl", "") ?: ""
-                    if (videoUrlStr.isNotBlank()) {
-                        linksFound += extractFromVideoUrl(videoUrlStr, showName, episodeNum, callback)
-                    }
-                } catch (e: Exception) {
-                    dbg("LoadLinks: dramaDetailV3 refetch failed: ${e.message}")
-                }
-            }
-        }
-
-        // Method 3: Try playSlideV3 to get fresh video URLs
-        if (linksFound == 0 && shortPlayId.isNotBlank()) {
+        // Primary path: playSlideV3 returns the playable stream for an episode — even
+        // locked ones (the loophole). Real @Field params (from PlayerRemoteStore):
+        //   scene      = shortPlayId (as string)
+        //   dreamId    = the EPISODE drama id (int, "id" from dramaListV5) — NOT shortPlayId
+        //   previousEpisodes / nextEpisodes = window sizes
+        //   videoType  = 1 (normal)
+        if (linksFound == 0 && epId.isNotBlank()) {
             try {
-                dbg("LoadLinks: trying playSlideV3")
+                dbg("LoadLinks: playSlideV3 scene=$shortPlayId dreamId=$epId")
                 val body = JSONObject().apply {
-                    put("scene", "1")
-                    put("dreamId", shortPlayId)
+                    put("scene", shortPlayId)
+                    put("dreamId", epId)          // episode drama id
                     put("previousEpisodes", "0")
-                    put("nextEpisodes", "500")
-                    put("videoType", "0")
+                    put("nextEpisodes", "2")
+                    put("videoType", "1")
                 }.toString()
-
                 val resp = apiPost("$apiBase/forYou/playSlideV3", body)
-                val json = try { JSONObject(resp) } catch (e: Exception) { JSONObject() }
-                val data = json.optJSONObject("data")
+                val data = try { JSONObject(resp).optJSONObject("data") } catch (e: Exception) { null }
 
-                // Try to find the specific episode
-                val list = data?.optJSONArray("list") ?: data?.optJSONArray("episodes")
-                if (list != null) {
-                    for (i in 0 until list.length()) {
-                        val ep = list.optJSONObject(i) ?: continue
-                        val num = ep.optInt("episodeNum", -1)
-                        if (num == episodeNum || list.length() == 1) {
-                            videoUrlStr = ep.optString("videoUrl", "")
-                            if (videoUrlStr.isNotBlank()) {
-                                linksFound += extractFromVideoUrl(videoUrlStr, showName, episodeNum, callback)
-                            }
-                            break
-                        }
-                    }
+                // currentEpisodesReponse holds the requested episode; also scan the
+                // next-episodes window in case the id maps to a neighbour.
+                val candidates = mutableListOf<JSONObject>()
+                data?.optJSONObject("currentEpisodesReponse")?.let { candidates.add(it) }
+                data?.optJSONArray("nextEpisodesReponse")?.let { arr ->
+                    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { candidates.add(it) }
+                }
+                data?.optJSONArray("previousEpisodesReponse")?.let { arr ->
+                    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { candidates.add(it) }
                 }
 
-                // Also check if videoUrl is directly on data
-                if (linksFound == 0) {
-                    videoUrlStr = data?.optString("videoUrl", "") ?: ""
-                    if (videoUrlStr.isNotBlank()) {
-                        linksFound += extractFromVideoUrl(videoUrlStr, showName, episodeNum, callback)
-                    }
+                // Prefer the episode whose id matches; else take the current one.
+                val match = candidates.firstOrNull { it.optString("id") == epId }
+                    ?: candidates.firstOrNull()
+                val vu = match?.optString("videoUrl", "") ?: ""
+                dbg("LoadLinks: playSlideV3 candidates=${candidates.size} videoUrl=${vu.take(80)}")
+                if (vu.isNotBlank()) {
+                    linksFound += extractFromVideoUrl(vu, showName, episodeNum, callback)
                 }
             } catch (e: Exception) {
                 dbg("LoadLinks: playSlideV3 failed: ${e.message}")
-            }
-        }
-
-        // Method 4: Try the encrypt variant
-        if (linksFound == 0 && shortPlayId.isNotBlank()) {
-            try {
-                dbg("LoadLinks: trying encrypt/playSlideV3")
-                val body = JSONObject().apply {
-                    put("scene", "1")
-                    put("dreamId", shortPlayId)
-                    put("previousEpisodes", "0")
-                    put("nextEpisodes", "500")
-                    put("videoType", "0")
-                }.toString()
-
-                val resp = apiPost("$apiBase/forYou/playSlideV3", body)
-                val json = try { JSONObject(resp) } catch (e: Exception) { JSONObject() }
-                val data = json.optJSONObject("data")
-
-                val list = data?.optJSONArray("list") ?: data?.optJSONArray("episodes")
-                if (list != null) {
-                    for (i in 0 until list.length()) {
-                        val ep = list.optJSONObject(i) ?: continue
-                        videoUrlStr = ep.optString("videoUrl", "")
-                        if (videoUrlStr.isNotBlank()) {
-                            linksFound += extractFromVideoUrl(videoUrlStr, showName, episodeNum, callback)
-                            break
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                dbg("LoadLinks: encrypt/playSlideV3 failed: ${e.message}")
-            }
-        }
-
-        // Method 5: Try dramaListV5 to re-fetch all episodes and find this one
-        if (linksFound == 0 && shortPlayId.isNotBlank()) {
-            try {
-                dbg("LoadLinks: re-fetching via dramaListV5")
-                val dlBody = JSONObject().apply {
-                    put("shortPlayId", shortPlayId)
-                    put("pageNum", "1")
-                    put("pageSize", "500")
-                }.toString()
-                val resp = apiPost("$apiBase/hiDrama/dramaListV5", dlBody)
-                val json = try { JSONObject(resp) } catch (e: Exception) { JSONObject() }
-                val list = json.optJSONObject("data")?.optJSONArray("dramaListResponseList")
-                    ?: json.optJSONObject("data")?.optJSONArray("list")
-
-                if (list != null) {
-                    for (i in 0 until list.length()) {
-                        val ep = list.optJSONObject(i) ?: continue
-                        val num = ep.optInt("episodeNum", -1)
-                        if (num == episodeNum) {
-                            videoUrlStr = ep.optString("videoUrl", "")
-                            if (videoUrlStr.isNotBlank()) {
-                                linksFound += extractFromVideoUrl(videoUrlStr, showName, episodeNum, callback)
-                            }
-                            break
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                dbg("LoadLinks: dramaListV5 refetch failed: ${e.message}")
             }
         }
 
@@ -885,8 +800,11 @@ class StoryReelProvider : MainAPI() {
         val name = show.optString("shortPlayName", show.optString("title", show.optString("name", "")))
         if (id.isBlank() || name.isBlank()) return null
 
-        val coverUrl = show.optString("coverUrl", show.optString("cover", ""))
-        val totalEps = show.optInt("totalEpisodeNum", 0)
+        // StoryReel's cover field is "coverId" (a full URL), with a few fallbacks.
+        val coverUrl = listOf("coverId", "frameExtractionCover", "coverUrl", "cover", "coverImage")
+            .map { show.optString(it, "") }
+            .firstOrNull { it.startsWith("http") } ?: ""
+        val totalEps = show.optInt("totalEpisodeNum", show.optInt("episodeTotal", 0))
 
         return newAnimeSearchResponse(
             name = name,

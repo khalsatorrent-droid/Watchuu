@@ -130,7 +130,7 @@ object StoryTvSettings {
         root.addView(TextView(act).apply {
             text = "Device ID: ${deviceId}"
             textSize = 12f
-            setTypeface(typeface, Typeface.MONOSPACE)
+            setTypeface(Typeface.MONOSPACE)
             setPadding(0, 0, 0, dp(act, 12))
         })
 

@@ -242,11 +242,13 @@ class StoryReelProvider : MainAPI() {
 
         try {
             // getTabHomeData — real @Field params: newbieShowType, installTime,
-            // isCodeStarted, experimentKey, experimentParam (no tabId/page — returns full layout)
+            // isCodeStarted, experimentKey, experimentParam.
+            // The app's interceptor sends form values as JSON STRINGS, so every value
+            // here must be a string (native int/long/bool crashes the server with 500).
             val homeBody = JSONObject().apply {
-                put("newbieShowType", 0)
-                put("installTime", System.currentTimeMillis())
-                put("isCodeStarted", false)
+                put("newbieShowType", "1")
+                put("installTime", System.currentTimeMillis().toString())
+                put("isCodeStarted", "false")
                 put("experimentKey", "")
                 put("experimentParam", "")
             }.toString()
@@ -307,8 +309,8 @@ class StoryReelProvider : MainAPI() {
                             try {
                                 val classBody = JSONObject().apply {
                                     put("classId", classId)
-                                    put("page", 1)
-                                    put("pageSize", 20)
+                                    put("pageNum", "1")
+                                    put("pageSize", "20")
                                 }.toString()
                                 val listResp = apiPost("$apiBase/homeData/getShortPlayListByClassId", classBody)
                                 val listJson = try { JSONObject(listResp) } catch (e: Exception) { JSONObject() }
@@ -331,8 +333,8 @@ class StoryReelProvider : MainAPI() {
             if (shows.isEmpty()) {
                 dbg("MainPage: all methods empty, trying popular search")
                 val rankBody = JSONObject().apply {
-                    put("pageNum", 1)
-                    put("pageSize", 30)
+                    put("pageNum", "1")
+                    put("pageSize", "30")
                     put("experimentKey", "")
                     put("experimentParam", "")
                 }.toString()
@@ -372,13 +374,11 @@ class StoryReelProvider : MainAPI() {
         val results = mutableListOf<SearchResponse>()
 
         try {
-            // searchPageV2 — real @Field params: pageNum, pageSize, searchText, equitySubTypes, conditionCodes
+            // searchPageV2 — real @Field params: pageNum, pageSize, searchText (string values).
             val searchBody = JSONObject().apply {
-                put("pageNum", 1)
-                put("pageSize", 50)
+                put("pageNum", "1")
+                put("pageSize", "50")
                 put("searchText", query)
-                put("equitySubTypes", "")
-                put("conditionCodes", "")
             }.toString()
 
             val resp = apiPost("$apiBase/search/searchPageV2", searchBody)
@@ -400,8 +400,8 @@ class StoryReelProvider : MainAPI() {
             if (results.isEmpty()) {
                 dbg("Search: v2 empty, trying v1")
                 val v1Body = JSONObject().apply {
-                    put("pageNum", 1)
-                    put("pageSize", 50)
+                    put("pageNum", "1")
+                    put("pageSize", "50")
                     put("searchText", query)
                 }.toString()
 
@@ -433,9 +433,9 @@ class StoryReelProvider : MainAPI() {
         val shortPlayId = url.substringAfterLast("/")
         dbg("Load: shortPlayId=$shortPlayId")
 
-        // shortPlayDetail — real @Field params: scene, businessId
+        // shortPlayDetail — real @Field params: scene, businessId (string values)
         val detailBody = JSONObject().apply {
-            put("scene", 1)
+            put("scene", "1")
             put("businessId", shortPlayId)
         }.toString()
         val detailResp = apiPost("$apiBase/hiShortPlay/shortPlayDetail", detailBody)
@@ -456,11 +456,11 @@ class StoryReelProvider : MainAPI() {
         val episodes = mutableListOf<Episode>()
 
         try {
-            // dramaListV5 — real @Field params: shortPlayId, pageNum, pageSize
+            // dramaListV5 — real @Field params: shortPlayId, pageNum, pageSize (string values)
             val dramaBody = JSONObject().apply {
                 put("shortPlayId", shortPlayId)
-                put("pageNum", 1)
-                put("pageSize", 500)
+                put("pageNum", "1")
+                put("pageSize", "500")
             }.toString()
             val dramaResp = apiPost("$apiBase/hiDrama/dramaListV5", dramaBody)
             val dramaJson = try { JSONObject(dramaResp) } catch (e: Exception) { JSONObject() }
@@ -501,9 +501,9 @@ class StoryReelProvider : MainAPI() {
             if (episodes.isEmpty()) {
                 dbg("Load: dramaListV5 empty, trying dramaDetailV3")
                 val ddBody = JSONObject().apply {
-                    put("scene", 1)
+                    put("scene", "1")
                     put("businessId", shortPlayId)
-                    put("videoType", 0)
+                    put("videoType", "0")
                 }.toString()
                 val ddResp = apiPost("$apiBase/hiDrama/dramaDetailV3", ddBody)
                 val ddJson = try { JSONObject(ddResp) } catch (e: Exception) { JSONObject() }
@@ -539,10 +539,13 @@ class StoryReelProvider : MainAPI() {
             // Final fallback: try playSlideV3
             if (episodes.isEmpty()) {
                 dbg("Load: trying playSlideV3 fallback")
+                // playSlideV3 — real @Field params: scene, dreamId, previousEpisodes, nextEpisodes, videoType
                 val playBody = JSONObject().apply {
-                    put("shortPlayId", shortPlayId)
-                    put("page", 1)
-                    put("pageSize", 500)
+                    put("scene", "1")
+                    put("dreamId", shortPlayId)
+                    put("previousEpisodes", "0")
+                    put("nextEpisodes", "500")
+                    put("videoType", "0")
                 }.toString()
                 val playResp = apiPost("$apiBase/forYou/playSlideV3", playBody)
                 val playJson = try { JSONObject(playResp) } catch (e: Exception) { JSONObject() }
@@ -645,8 +648,9 @@ class StoryReelProvider : MainAPI() {
             if (epId.isNotBlank()) {
                 try {
                     val ddBody = JSONObject().apply {
-                        put("shortPlayId", shortPlayId)
-                        put("dramaId", epId)
+                        put("scene", "1")
+                        put("businessId", shortPlayId)
+                        put("videoType", "0")
                     }.toString()
                     val ddResp = apiPost("$apiBase/hiDrama/dramaDetailV3", ddBody)
                     val ddJson = try { JSONObject(ddResp) } catch (e: Exception) { JSONObject() }
@@ -666,8 +670,11 @@ class StoryReelProvider : MainAPI() {
             try {
                 dbg("LoadLinks: trying playSlideV3")
                 val body = JSONObject().apply {
-                    put("shortPlayId", shortPlayId.toIntOrNull() ?: shortPlayId)
-                    put("episodeNum", episodeNum)
+                    put("scene", "1")
+                    put("dreamId", shortPlayId)
+                    put("previousEpisodes", "0")
+                    put("nextEpisodes", "500")
+                    put("videoType", "0")
                 }.toString()
 
                 val resp = apiPost("$apiBase/forYou/playSlideV3", body)
@@ -707,11 +714,14 @@ class StoryReelProvider : MainAPI() {
             try {
                 dbg("LoadLinks: trying encrypt/playSlideV3")
                 val body = JSONObject().apply {
-                    put("shortPlayId", shortPlayId.toIntOrNull() ?: shortPlayId)
-                    put("episodeNum", episodeNum)
+                    put("scene", "1")
+                    put("dreamId", shortPlayId)
+                    put("previousEpisodes", "0")
+                    put("nextEpisodes", "500")
+                    put("videoType", "0")
                 }.toString()
 
-                val resp = apiPost("$apiBase/forYou/encrypt/playSlideV3", body)
+                val resp = apiPost("$apiBase/forYou/playSlideV3", body)
                 val json = try { JSONObject(resp) } catch (e: Exception) { JSONObject() }
                 val data = json.optJSONObject("data")
 
@@ -737,8 +747,8 @@ class StoryReelProvider : MainAPI() {
                 dbg("LoadLinks: re-fetching via dramaListV5")
                 val dlBody = JSONObject().apply {
                     put("shortPlayId", shortPlayId)
-                    put("pageNum", 1)
-                    put("pageSize", 500)
+                    put("pageNum", "1")
+                    put("pageSize", "500")
                 }.toString()
                 val resp = apiPost("$apiBase/hiDrama/dramaListV5", dlBody)
                 val json = try { JSONObject(resp) } catch (e: Exception) { JSONObject() }

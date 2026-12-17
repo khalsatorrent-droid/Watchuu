@@ -331,6 +331,7 @@ class MoviesHubProvider : MainAPI() {
         if (!url.startsWith("http")) return false
         val hls = url.contains(".m3u8", true)
         val quality = qualityOf(url)
+        dbg("emit ${if (hls) "HLS" else "VIDEO"} ${quality}p $url")
         callback.invoke(
             newExtractorLink(name, "$name ${if (quality != Qualities.Unknown.value) "${quality}p" else "Video"}", url,
                 if (hls) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO) {
@@ -404,10 +405,6 @@ class MoviesHubProvider : MainAPI() {
         dbg("loadLinks ${data.take(200)}")
 
         val obj = try { JSONObject(data) } catch (_: Throwable) { null }
-        val url = obj?.optString("url")?.ifBlank { null }
-            ?: data.takeIf { it.startsWith("http") }
-            ?: return false
-        val type = obj?.optString("type") ?: ""
 
         val headers = mutableMapOf("User-Agent" to userAgent)
         obj?.optString("ua")?.ifBlank { null }?.let { headers["User-Agent"] = it }
@@ -431,19 +428,27 @@ class MoviesHubProvider : MainAPI() {
                     if (found >= 3 || System.currentTimeMillis() > deadline) break
                     val u = l.optString("url")
                     if (isDirect(u, l.optString("type"))) {
+                        dbg("auto: direct ${l.optString("name")} $u")
                         if (emit(u, headers, callback)) found++
                     } else if (embeds < 4) {
                         embeds++
+                        dbg("auto: embed ${l.optString("name")} $u")
                         if (resolveEmbed(u, headers, subtitleCallback, callback)) found++
                     }
                 }
             } catch (e: Throwable) {
                 dbg("auto servers failed: ${e.message}")
             }
+            dbg("auto: $found link(s), $embeds embed(s) tried")
             MoviesHubSettings.lastLinkReport = "AUTO: $found link(s), $embeds embed(s) tried"
             if (found == 0) MoviesHubSettings.toast("MoviesHub: no server returned a playable link")
             return found > 0
         }
+
+        val url = obj?.optString("url")?.ifBlank { null }
+            ?: data.takeIf { it.startsWith("http") }
+            ?: return false
+        val type = obj?.optString("type") ?: ""
 
         val ok = if (isDirect(url, type)) {
             emit(url, headers, callback)

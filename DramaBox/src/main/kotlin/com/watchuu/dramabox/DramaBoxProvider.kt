@@ -42,11 +42,16 @@ class DramaBoxProvider : MainAPI() {
 
     // ---------------------------------------------------------------- requests
 
-    private fun headers(): Map<String, String> = mapOf(
-        "User-Agent" to userAgent,
-        "Accept" to "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
-        "Accept-Language" to "en-US,en;q=0.9",
-    )
+    private fun headers(): Map<String, String> {
+        val h = mutableMapOf(
+            "User-Agent" to userAgent,
+            "Accept" to "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+            "Accept-Language" to "en-US,en;q=0.9",
+        )
+        val cookies = DramaBoxSettings.cookies.trim()
+        if (cookies.isNotEmpty()) h["Cookie"] = cookies
+        return h
+    }
 
     private suspend fun apiGet(path: String): String {
         val url = if (path.startsWith("http")) path else "$mainUrl$path"

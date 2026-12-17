@@ -4,10 +4,12 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Typeface
+import android.text.InputType
 import android.text.method.ScrollingMovementMethod
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -24,6 +26,7 @@ object DramaBoxSettings {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private const val KEY_DEBUG_LOG = "debug_log"
+    private const val KEY_COOKIES = "cookies"
 
     private val logBuffer = ArrayDeque<String>(500)
     private const val MAX_LOG_LINES = 500
@@ -40,6 +43,11 @@ object DramaBoxSettings {
     var debugLog: Boolean
         get() = prefs?.getBoolean(KEY_DEBUG_LOG, true) ?: true
         set(v) { prefs?.edit()?.putBoolean(KEY_DEBUG_LOG, v)?.apply() }
+
+    /** Optional Cookie header of a logged-in DramaBox session (the site may unlock more chapters for it). */
+    var cookies: String
+        get() = prefs?.getString(KEY_COOKIES, "") ?: ""
+        set(v) { prefs?.edit()?.putString(KEY_COOKIES, v.trim())?.apply() }
 
     fun appendLog(msg: String) {
         synchronized(logBuffer) {
@@ -93,6 +101,27 @@ object DramaBoxSettings {
             textSize = 13f
             alpha = 0.8f
             setPadding(0, 0, 0, dp(act, 12))
+        })
+
+        root.addView(TextView(act).apply {
+            text = "Session cookies (optional)"
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        val etCookies = EditText(act).apply {
+            setText(cookies)
+            hint = "PHPSESSID=...; ..."
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+            textSize = 11f
+            setPadding(dp(act, 8), dp(act, 8), dp(act, 8), dp(act, 8))
+        }
+        root.addView(etCookies)
+        root.addView(TextView(act).apply {
+            text = "Paste the Cookie header of a logged-in DramaBox session to request the site with it. Leave empty to stay anonymous."
+            textSize = 11f
+            alpha = 0.6f
+            setPadding(dp(act, 4), 0, 0, dp(act, 12))
         })
 
         val cbDebug = CheckBox(act).apply {
@@ -167,6 +196,7 @@ object DramaBoxSettings {
         AlertDialog.Builder(act)
             .setView(scroll)
             .setPositiveButton("Save") { _, _ ->
+                cookies = etCookies.text.toString()
                 debugLog = cbDebug.isChecked
                 Toast.makeText(act, "Settings saved", Toast.LENGTH_SHORT).show()
             }

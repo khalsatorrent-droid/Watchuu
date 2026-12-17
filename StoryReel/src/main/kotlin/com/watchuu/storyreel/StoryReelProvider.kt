@@ -55,34 +55,44 @@ class StoryReelProvider : MainAPI() {
     // ---------------------------------------------------------------- auth
 
     /**
-     * Common headers matching the app's CommonParamsInterceptor.
-     * The StoryReel API rejects requests (code=0) without these headers.
+     * Common headers — these are the EXACT header keys the app's CommonParamsInterceptor
+     * (com.android.tv.storyreel.manager.api.base.wis) adds to every request.
+     * Confirmed by decompiling wis$ur.ur(): the interceptor builds a HashMap with these
+     * keys and adds each via Request.Builder.addHeader(key, value).
+     *
+     * CRITICAL corrections from reverse engineering:
+     * - token header is "Authorization" (NOT "Token")
+     * - "deviceId", "clientPlatform", "appId" are lowercase/camelCase (not DeviceId/Platform/Appid)
      */
     private fun headers(): Map<String, String> {
         val did = deviceId ?: ""
         val h = mutableMapOf(
             "Content-Type" to "application/json",
             "Accept" to "application/json",
-            // Device identifiers — the CommonParamsInterceptor sends these as HEADERS
-            // The server reads UniqueId from the header (not the body), confirmed by
-            // v6 logs: body-only uniqueId still got "唯一编号不能为空" (unique ID empty)
-            "DeviceId" to did,
-            "UniqueId" to did,
-            "DeviceUniqueId" to did,
-            "Platform" to "android",
-            "AppVersion" to "2.28.0",
-            "LanguageCode" to "en",
-            "DeviceType" to "2",
-            "PackageName" to "com.storyreel.tv.android",
-            "Appid" to "16",
-            "DeviceBrand" to "Amazon",
-            "DeviceModel" to "AFTKA",
-            "Timezone" to java.util.TimeZone.getDefault().id,
-            "countryCode" to "US",
-            "regionCode" to "US",
-            "versionCode" to "2028000",
+            "isEncrypt" to "false",
+            "channel" to "google",
+            "gaid" to "",
+            "deviceId" to did,
+            "clientPlatform" to "android",
+            "TraceId" to UUID.randomUUID().toString(),
+            "language" to "en",
+            "locale" to "en_US",
+            "timeZone" to java.util.TimeZone.getDefault().id,
+            "model" to "AFTKA",
+            "systemVersion" to "9",
+            "androidVersion" to "2.28.0",
+            "mcc" to "310",
+            "environment" to "prod",
+            "buildValue" to "2028000",
+            "hasProxy" to "false",
+            "resolution" to "1920x1080",
+            "system_country_code" to "US",
+            "isR" to "false",
+            "isE" to "false",
+            "isD" to "false",
+            "appId" to "16",
         )
-        bearerToken?.let { h["Token"] = it }
+        bearerToken?.let { h["Authorization"] = it }
         return h
     }
 
@@ -110,74 +120,56 @@ class StoryReelProvider : MainAPI() {
 
     /**
      * Extract token from API response.
-     * StoryReel uses "status":1 for success (not "code").
-     * Token can be at data.token, data.userInfo.token, or data.userToken.
-     * The ReelRegisterTouristResult class has a "token" field.
+     * CONFIRMED by reverse engineering (ApiFactory.sce): success is status == 0.
+     * ReelServerResult { int status; String message; Object data }.
+     * Token lives at data.token (ReelRegisterTouristResult.token).
      */
     private fun extractToken(resp: String): String? {
         return try {
             val json = JSONObject(resp)
-            // Check both "status" and "code" fields — different endpoints may use different conventions
-            val status = json.optInt("status", -1)
-            val code = json.optInt("code", -1)
-            if (status != 1 && code != 1 && code != 200 && status != 200) return null
-
+            if (json.optInt("status", -1) != 0) return null
             val data = json.optJSONObject("data") ?: return null
-            // Try direct token
             data.optString("token").takeIf { it.isNotBlank() }?.let { return it }
-            // Try nested in userInfo
-            data.optJSONObject("userInfo")?.optString("token")?.takeIf { it.isNotBlank() }?.let { return it }
-            // Try userToken
-            data.optString("userToken").takeIf { it.isNotBlank() }?.let { return it }
-            // Try accessToken
-            data.optString("accessToken").takeIf { it.isNotBlank() }?.let { return it }
+            data.optJSONObject("userResponse")?.optString("token")?.takeIf { it.isNotBlank() }?.let { return it }
             null
         } catch (e: Exception) {
             null
         }
     }
 
-    /**
-     * Common body params that the app's CommonParamsInterceptor adds to every request body.
-     * CRITICAL: field names are CASE-SENSITIVE. The interceptor (classes6.dex) uses
-     * "UniqueId" (capital U, capital I) — NOT "uniqueId" (lowercase u).
-     * The server validates against these exact field names.
-     */
-    private fun commonBodyParams(): JSONObject {
-        val did = deviceId ?: ""
-        return JSONObject().apply {
-            put("deviceId", did)
-            put("UniqueId", did)           // Capital U — from CommonParamsInterceptor in classes6.dex
-            put("deviceUniqueId", did)
-            put("deviceCode", did)
-            put("appId", 16)
-            put("deviceType", 2)
-            put("platform", "android")
-            put("versionCode", "2028000")
-            put("appVersion", "2.28.0")
-            put("packageName", "com.storyreel.tv.android")
-            put("channelCode", "google")
-            put("countryCode", "US")
-            put("languageCode", "en")
-        }
-    }
+    /** True if an API response indicates success (status == 0). */
+    private fun isOk(resp: String): Boolean = try {
+        JSONObject(resp).optInt("status", -1) == 0
+    } catch (e: Exception) { false }
 
     /**
-     * Auth flow — based on thorough reverse engineering of the StoryReel APK.
+     * Auth flow — EXACT replication of the app's tourist login.
      *
-     * Key insight from v7→v8: The CommonParamsInterceptor adds "UniqueId" (capital U)
-     * to request bodies — NOT "uniqueId" (lowercase). JSON field names are case-sensitive.
-     * This is why body field "uniqueId" was ignored — the server validates "UniqueId".
+     * Reverse-engineered from the retrofit interface (ca$ur.V):
+     *   @FormUrlEncoded @POST("prod-api/16/app/login/v4/initLogin")
+     *   V(@Field("deviceCode") String, @Field("seq") String, @Field("secretKey") String)
+     *
+     * From AccountRemoteStore.createTourist + ReelAccountRepo.createTourist$1:
+     *   deviceCode = ReelDeviceHelper.getDeviceId()  → persistent device UUID
+     *   seq        = UUID.randomUUID().toString()    → fresh random UUID (the "唯一编号")
+     *   secretKey  = encryption key, or "" if null   → "" works for tourist login
+     *
+     * Server validation (confirmed via error messages):
+     *   "设备唯一编号不能为空"  → deviceCode must be present
+     *   "唯一编号不能为空,正常是uuid" → seq must be a UUID  ← THIS was missing before
+     * Success is status == 0 (ApiFactory.sce).
      */
     private suspend fun authenticate() {
         if (bearerToken != null) return
         if (deviceId == null) deviceId = UUID.randomUUID().toString()
-        dbg("Auth: starting, deviceId=$deviceId")
+        dbg("Auth: starting, deviceCode=$deviceId")
 
-        // Strategy 1: initLogin with correct field casing (UniqueId, not uniqueId)
+        // initLogin tourist — the real app's exact request
         try {
-            val body = commonBodyParams().apply {
-                put("loginType", 7)
+            val body = JSONObject().apply {
+                put("deviceCode", deviceId)
+                put("seq", UUID.randomUUID().toString())
+                put("secretKey", "")
             }.toString()
             val resp = apiPost("$apiBase/login/v4/initLogin", body)
             extractToken(resp)?.let {
@@ -190,85 +182,23 @@ class StoryReelProvider : MainAPI() {
             dbg("Auth: initLogin error: ${e.message}")
         }
 
-        // Strategy 2: umbrellaLogin
+        // Fallback: form-urlencoded body (matches the app's @FormUrlEncoded exactly)
         try {
-            val body = commonBodyParams().apply {
-                put("loginType", 7)
-            }.toString()
-            val resp = apiPost("$apiBase/login/v3/umbrellaLogin", body)
-            extractToken(resp)?.let {
-                bearerToken = it
-                dbg("Auth: GOT TOKEN from umbrellaLogin: ${it.take(30)}...")
-                return
-            }
-            dbg("Auth: umbrellaLogin -> ${resp.take(300)}")
-        } catch (e: Exception) {
-            dbg("Auth: umbrellaLogin error: ${e.message}")
-        }
-
-        // Strategy 3: loginMobile
-        try {
-            val body = commonBodyParams().apply {
-                put("loginType", 7)
-            }.toString()
-            val resp = apiPost("$apiBase/login/loginMobile", body)
-            extractToken(resp)?.let {
-                bearerToken = it
-                dbg("Auth: GOT TOKEN from loginMobile: ${it.take(30)}...")
-                return
-            }
-            dbg("Auth: loginMobile -> ${resp.take(300)}")
-        } catch (e: Exception) {
-            dbg("Auth: loginMobile error: ${e.message}")
-        }
-
-        // Strategy 4: mergeTourist — alternative tourist endpoint
-        try {
-            val body = commonBodyParams().apply {
-                put("loginType", 7)
-            }.toString()
-            val resp = apiPost("$apiBase/hiUser/mergeTourist", body)
-            extractToken(resp)?.let {
-                bearerToken = it
-                dbg("Auth: GOT TOKEN from mergeTourist: ${it.take(30)}...")
-                return
-            }
-            dbg("Auth: mergeTourist -> ${resp.take(300)}")
-        } catch (e: Exception) {
-            dbg("Auth: mergeTourist error: ${e.message}")
-        }
-
-        // Strategy 5: Firebase anonymous sign-in
-        try {
-            dbg("Auth: trying Firebase")
-            val fbBody = """{"returnSecureToken":true}"""
-            val fbUrl = "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$firebaseApiKey"
-            val fbResp = app.post(
-                fbUrl,
-                requestBody = fbBody.toRequestBody("application/json".toMediaType()),
-                headers = mapOf("Content-Type" to "application/json")
+            val seq = UUID.randomUUID().toString()
+            val formBody = "deviceCode=$deviceId&seq=$seq&secretKey="
+            val resp = app.post(
+                "$apiBase/login/v4/initLogin",
+                requestBody = formBody.toRequestBody("application/x-www-form-urlencoded".toMediaType()),
+                headers = headers().filterKeys { it != "Content-Type" }
             ).text
-            dbg("Auth: Firebase -> ${fbResp.take(150)}")
-            val fbJson = JSONObject(fbResp)
-            val idToken = fbJson.optString("idToken")
-
-            if (idToken.isNotBlank()) {
-                val body = commonBodyParams().apply {
-                    put("loginType", 7)
-                    put("loginToken", idToken)
-                }.toString()
-                val resp = apiPost("$apiBase/login/v4/initLogin", body)
-                extractToken(resp)?.let {
-                    bearerToken = it
-                    dbg("Auth: GOT TOKEN from Firebase+initLogin: ${it.take(30)}...")
-                    return
-                }
-                bearerToken = idToken
-                dbg("Auth: using Firebase idToken directly")
+            dbg("Auth: initLogin(form) -> ${resp.take(300)}")
+            extractToken(resp)?.let {
+                bearerToken = it
+                dbg("Auth: GOT TOKEN from initLogin(form): ${it.take(30)}...")
                 return
             }
         } catch (e: Exception) {
-            dbg("Auth: Firebase exception: ${e.message}")
+            dbg("Auth: initLogin(form) error: ${e.message}")
         }
 
         dbg("Auth: ALL METHODS FAILED — will try data endpoints without token")
@@ -289,17 +219,14 @@ class StoryReelProvider : MainAPI() {
         val shows = mutableListOf<SearchResponse>()
 
         try {
-            // Get home tabs data — use POST with JSON body (matching the app)
-            val tabId = when (request.name) {
-                "Hot" -> "2"
-                "New" -> "3"
-                else -> "1" // Home tab
-            }
-
+            // getTabHomeData — real @Field params: newbieShowType, installTime,
+            // isCodeStarted, experimentKey, experimentParam (no tabId/page — returns full layout)
             val homeBody = JSONObject().apply {
-                put("tabId", tabId.toInt())
-                put("page", page + 1)
-                put("pageSize", 30)
+                put("newbieShowType", 0)
+                put("installTime", System.currentTimeMillis())
+                put("isCodeStarted", false)
+                put("experimentKey", "")
+                put("experimentParam", "")
             }.toString()
 
             val respText = apiPost("$apiBase/homeData/getTabHomeData", homeBody)
@@ -381,7 +308,13 @@ class StoryReelProvider : MainAPI() {
             // Final fallback: try search with empty query to list popular
             if (shows.isEmpty()) {
                 dbg("MainPage: all methods empty, trying popular search")
-                val searchResp = apiPost("$apiBase/search/searchRankingV2")
+                val rankBody = JSONObject().apply {
+                    put("pageNum", 1)
+                    put("pageSize", 30)
+                    put("experimentKey", "")
+                    put("experimentParam", "")
+                }.toString()
+                val searchResp = apiPost("$apiBase/search/searchRankingV2", rankBody)
                 val searchJson = try { JSONObject(searchResp) } catch (e: Exception) { JSONObject() }
                 val searchData = searchJson.optJSONObject("data")
                 val topList = searchData?.optJSONArray("topResponseList")
@@ -417,16 +350,18 @@ class StoryReelProvider : MainAPI() {
         val results = mutableListOf<SearchResponse>()
 
         try {
-            // Try searchPageV2
+            // searchPageV2 — real @Field params: pageNum, pageSize, searchText, equitySubTypes, conditionCodes
             val searchBody = JSONObject().apply {
-                put("keyword", query)
-                put("page", 1)
+                put("pageNum", 1)
                 put("pageSize", 50)
+                put("searchText", query)
+                put("equitySubTypes", "")
+                put("conditionCodes", "")
             }.toString()
 
             val resp = apiPost("$apiBase/search/searchPageV2", searchBody)
             val json = try { JSONObject(resp) } catch (e: Exception) { JSONObject() }
-            dbg("Search: searchPageV2 response code=${json.optInt("code", -1)}")
+            dbg("Search: searchPageV2 response status=${json.optInt("status", -1)}")
 
             val data = json.optJSONObject("data")
             val shortPlays = data?.optJSONArray("shortPlays")
@@ -443,9 +378,9 @@ class StoryReelProvider : MainAPI() {
             if (results.isEmpty()) {
                 dbg("Search: v2 empty, trying v1")
                 val v1Body = JSONObject().apply {
-                    put("keyword", query)
-                    put("page", 1)
+                    put("pageNum", 1)
                     put("pageSize", 50)
+                    put("searchText", query)
                 }.toString()
 
                 val v1Resp = apiPost("$apiBase/search/searchPage", v1Body)
@@ -476,11 +411,14 @@ class StoryReelProvider : MainAPI() {
         val shortPlayId = url.substringAfterLast("/")
         dbg("Load: shortPlayId=$shortPlayId")
 
-        // Get show details (POST with body)
-        val detailBody = JSONObject().apply { put("shortPlayId", shortPlayId) }.toString()
+        // shortPlayDetail — real @Field params: scene, businessId
+        val detailBody = JSONObject().apply {
+            put("scene", 1)
+            put("businessId", shortPlayId)
+        }.toString()
         val detailResp = apiPost("$apiBase/hiShortPlay/shortPlayDetail", detailBody)
         val detailJson = try { JSONObject(detailResp) } catch (e: Exception) { JSONObject() }
-        dbg("Load: shortPlayDetail response code=${detailJson.optInt("code", -1)}")
+        dbg("Load: shortPlayDetail response status=${detailJson.optInt("status", -1)}")
 
         val data = detailJson.optJSONObject("data") ?: JSONObject()
 
@@ -496,15 +434,15 @@ class StoryReelProvider : MainAPI() {
         val episodes = mutableListOf<Episode>()
 
         try {
-            // Try dramaListV5
+            // dramaListV5 — real @Field params: shortPlayId, pageNum, pageSize
             val dramaBody = JSONObject().apply {
                 put("shortPlayId", shortPlayId)
-                put("page", 1)
+                put("pageNum", 1)
                 put("pageSize", 500)
             }.toString()
             val dramaResp = apiPost("$apiBase/hiDrama/dramaListV5", dramaBody)
             val dramaJson = try { JSONObject(dramaResp) } catch (e: Exception) { JSONObject() }
-            dbg("Load: dramaListV5 response code=${dramaJson.optInt("code", -1)}")
+            dbg("Load: dramaListV5 response status=${dramaJson.optInt("status", -1)}")
 
             val dramaData = dramaJson.optJSONObject("data")
             val dramaList = dramaData?.optJSONArray("dramaListResponseList")
@@ -540,7 +478,11 @@ class StoryReelProvider : MainAPI() {
             // If dramaListV5 didn't work, try dramaDetailV3
             if (episodes.isEmpty()) {
                 dbg("Load: dramaListV5 empty, trying dramaDetailV3")
-                val ddBody = JSONObject().apply { put("shortPlayId", shortPlayId) }.toString()
+                val ddBody = JSONObject().apply {
+                    put("scene", 1)
+                    put("businessId", shortPlayId)
+                    put("videoType", 0)
+                }.toString()
                 val ddResp = apiPost("$apiBase/hiDrama/dramaDetailV3", ddBody)
                 val ddJson = try { JSONObject(ddResp) } catch (e: Exception) { JSONObject() }
                 val ddData = ddJson.optJSONObject("data")
@@ -773,7 +715,7 @@ class StoryReelProvider : MainAPI() {
                 dbg("LoadLinks: re-fetching via dramaListV5")
                 val dlBody = JSONObject().apply {
                     put("shortPlayId", shortPlayId)
-                    put("page", 1)
+                    put("pageNum", 1)
                     put("pageSize", 500)
                 }.toString()
                 val resp = apiPost("$apiBase/hiDrama/dramaListV5", dlBody)

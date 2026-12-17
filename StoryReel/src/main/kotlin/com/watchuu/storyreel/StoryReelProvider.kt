@@ -715,31 +715,56 @@ class StoryReelProvider : MainAPI() {
     }
 
     /**
-     * Unlock a single episode via the ad-complete bypass (watchAdCompleteV4).
-     * businessId = episode drama id. Reports an ad as watched (no real ad).
+     * Unlock a single episode. Tries the GOLD/coins endpoint first
+     * (dramaUnLockByGoldV3) — it has no daily cap — then falls back to the
+     * ad-complete bypass (watchAdCompleteV4, capped ~10/day). businessId = episode id.
+     * An "already unlocked" response counts as success.
      */
     private suspend fun unlockEpisode(epId: String): Boolean {
-        return try {
+        if (StoryReelSettings.isUnlocked(epId)) return true
+
+        // 1) Gold unlock — unlimited.
+        try {
+            val body = JSONObject().apply {
+                put("businessId", epId)
+                put("autoUnlock", "true")
+            }.toString()
+            val resp = apiPost("$apiBase/hiDrama/dramaUnLockByGoldV3", body)
+            if (isOk(resp) || resp.contains("already", true) || resp.contains("已解锁")) {
+                StoryReelSettings.markUnlocked(epId)
+                dbg("unlockEpisode($epId): gold OK")
+                return true
+            }
+            dbg("unlockEpisode($epId): gold -> ${resp.take(120)}")
+        } catch (e: Exception) {
+            dbg("unlockEpisode($epId): gold error ${e.message}")
+        }
+
+        // 2) Ad-complete bypass — capped per day.
+        try {
             val body = JSONObject().apply {
                 put("businessId", epId)
                 put("autoUnlock", "true")
                 put("needNext", "false")
             }.toString()
             val resp = apiPost("$apiBase/ad/watchAdCompleteV4", body)
-            val ok = isOk(resp)
-            dbg("unlockEpisode($epId): ${if (ok) "OK" else "failed"} -> ${resp.take(140)}")
-            ok
+            if (isOk(resp)) {
+                StoryReelSettings.markUnlocked(epId)
+                dbg("unlockEpisode($epId): ad OK")
+                return true
+            }
+            dbg("unlockEpisode($epId): ad -> ${resp.take(120)}")
         } catch (e: Exception) {
-            dbg("unlockEpisode error: ${e.message}")
-            false
+            dbg("unlockEpisode($epId): ad error ${e.message}")
         }
+        return false
     }
 
     /**
      * The server unlocks only in order ("unlock the previous episode first"), so to play
-     * episode N we unlock every still-locked episode from the first locked one up to N,
-     * in ascending episode order. Already-unlocked episodes (lock != 2) are skipped.
-     * Unlock state persists server-side for the account, so this is a one-time cost per show.
+     * episode N we unlock every episode up to N in ascending order. We skip episodes
+     * already in our persisted unlocked-set (the API's lock field stays stale after
+     * unlock), and skip genuinely-free episodes (lock != 2) without spending a call.
      */
     private suspend fun unlockUpTo(shortPlayId: String, targetEpisodeNum: Int) {
         try {
@@ -751,7 +776,6 @@ class StoryReelProvider : MainAPI() {
             val resp = apiPost("$apiBase/hiDrama/dramaListV5", body)
             val list = JSONObject(resp).optJSONObject("data")?.optJSONArray("dramaListResponseList")
                 ?: return
-            // Build (episodeNum, id, locked) sorted ascending.
             data class Ep(val num: Int, val id: String, val locked: Boolean)
             val eps = (0 until list.length()).mapNotNull { i ->
                 list.optJSONObject(i)?.let { Ep(it.optInt("episodeNum"), it.optString("id"), it.optInt("lock", 1) == 2) }
@@ -759,9 +783,10 @@ class StoryReelProvider : MainAPI() {
 
             for (ep in eps) {
                 if (ep.num > targetEpisodeNum) break
-                if (!ep.locked) continue
-                val ok = unlockEpisode(ep.id)
-                if (!ok) {
+                if (StoryReelSettings.isUnlocked(ep.id)) continue
+                // lock != 2 means free/already-unlocked for this account → remember & skip.
+                if (!ep.locked) { StoryReelSettings.markUnlocked(ep.id); continue }
+                if (!unlockEpisode(ep.id)) {
                     dbg("unlockUpTo: stopped at ep ${ep.num} (${ep.id})")
                     break
                 }

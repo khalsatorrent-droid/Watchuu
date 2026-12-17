@@ -72,6 +72,20 @@ object StoryReelSettings {
         prefs?.edit()?.remove("auth_token")?.apply()
     }
 
+    /** Episode drama ids we've already unlocked (persisted) — the dramaListV5 "lock"
+     *  field stays stale after unlock, so we track our own set to avoid re-spending
+     *  limited ad credits / gold on episodes already unlocked. */
+    @Synchronized
+    fun isUnlocked(epId: String): Boolean =
+        prefs?.getStringSet("unlocked_eps", emptySet())?.contains(epId) ?: false
+
+    @Synchronized
+    fun markUnlocked(epId: String) {
+        val cur = HashSet(prefs?.getStringSet("unlocked_eps", emptySet()) ?: emptySet())
+        cur.add(epId)
+        prefs?.edit()?.putStringSet("unlocked_eps", cur)?.apply()
+    }
+
     fun appendLog(msg: String) {
         synchronized(logBuffer) {
             if (logBuffer.size >= MAX_LOG_LINES) logBuffer.removeFirst()

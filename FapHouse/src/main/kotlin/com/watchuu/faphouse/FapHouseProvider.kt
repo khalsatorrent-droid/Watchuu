@@ -83,6 +83,7 @@ class FapHouseProvider : MainAPI() {
         "/c/russian/videos" to "Russian",
         "/c/milf/videos" to "MILF",
         "/c/teen/videos" to "Teen",
+        "shorts" to "Shorts (Free)",
     )
 
     /** CloudStream pages are 1-based, the site's page query too (page 1 has no param). */
@@ -116,7 +117,50 @@ class FapHouseProvider : MainAPI() {
             .mapNotNull { it.toSearchResult() }
             .distinctBy { it.url }
 
+    private val nextMomentRegex = Regex("\"nextMomentUrl\":\"([^\"]+)\"")
+
+    /**
+     * The shorts feed is a swipe chain: each page embeds one free full clip and the
+     * URL of the next one. Walk it a few steps to fill a home row.
+     */
+    private suspend fun loadShorts(limit: Int): List<SearchResponse> {
+        val out = mutableListOf<SearchResponse>()
+        val seen = HashSet<String>()
+        var next: String? = "$mainUrl/shorts"
+        while (out.size < limit) {
+            val current = next ?: break
+            if (!seen.add(current)) break
+            val html = apiGet(current)
+            val doc = Jsoup.parse(html)
+            val title = doc.selectFirst("[data-testid=video-title]")?.text()?.trim()?.ifBlank { null }
+                ?: doc.selectFirst("meta[property='og:title']")?.attr("content")?.trim()?.ifBlank { null }
+            val poster = doc.selectFirst("video[poster]")?.attr("poster")?.ifBlank { null }
+                ?: doc.selectFirst("meta[property='og:image']")?.attr("content")?.ifBlank { null }
+            if (title != null) {
+                out.add(newMovieSearchResponse(title, current, TvType.NSFW) { this.posterUrl = poster })
+            }
+            val raw = nextMomentRegex.find(html)?.groupValues?.get(1)?.replace("\\/", "/")
+            next = when {
+                raw == null -> null
+                raw.startsWith("http") -> raw
+                raw.startsWith("/") -> "$mainUrl$raw"
+                else -> "$mainUrl/$raw"
+            }
+        }
+        return out
+    }
+
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        if (request.data == "shorts") {
+            val items = try {
+                loadShorts(limit = 6)
+            } catch (e: Throwable) {
+                dbg("shorts failed: ${e.message}")
+                emptyList()
+            }
+            dbg("main page ${request.name} page $page -> ${items.size} shorts")
+            return newHomePageResponse(request.name, items, false)
+        }
         val url = pageUrl("$mainUrl${request.data}", page)
         var hasNext = false
         val items = try {
@@ -150,6 +194,27 @@ class FapHouseProvider : MainAPI() {
 
     override suspend fun load(url: String): LoadResponse {
         dbg("load $url")
+        if (url.contains("/shorts/")) {
+            val doc = Jsoup.parse(apiGet(url))
+            val title = doc.selectFirst("[data-testid=video-title]")?.text()?.trim()?.ifBlank { null }
+                ?: doc.selectFirst("meta[property='og:title']")?.attr("content")?.trim()?.ifBlank { null }
+                ?: "FapHouse Short"
+            val poster = doc.selectFirst("video[poster]")?.attr("poster")?.ifBlank { null }
+            val tags = mutableListOf<String>()
+            doc.select("[data-testid=categories-list] a").forEach { t ->
+                val v = t.text().trim()
+                if (v.isNotBlank()) tags.add(v)
+            }
+            doc.select("a[href^='/models/']").forEach { a ->
+                val v = a.text().trim()
+                if (v.isNotBlank()) tags.add(v)
+            }
+            return newMovieLoadResponse(title, url, TvType.NSFW, url) {
+                this.posterUrl = poster
+                this.tags = tags.distinct().take(20)
+            }
+        }
+
         val doc = Jsoup.parse(apiGet(url))
 
         val title = doc.selectFirst("h1.video__title")?.let { h1 ->
@@ -254,7 +319,7 @@ class FapHouseProvider : MainAPI() {
                 if (quality != Qualities.Unknown.value) append(" ${quality}p")
             }
             callback.invoke(
-                newExtractorLink(name, label, url, ExtractorLinkType.VIDEO) {
+                newExtractorLink(name, label, url, if (url.contains(".m3u8", true)) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO) {
                     this.quality = quality
                     this.referer = "$mainUrl/"
                     this.headers = mapOf("User-Agent" to userAgent)

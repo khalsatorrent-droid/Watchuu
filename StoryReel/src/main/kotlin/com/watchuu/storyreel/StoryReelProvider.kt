@@ -8,6 +8,7 @@ import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -42,9 +43,10 @@ class StoryReelProvider : MainAPI() {
     // androidVersion header value — MUST match the value used in the login signature concat
     private val APP_VERSION = "2.28.0"
 
-    // cached auth
+    // cached auth — deviceId is persistent (StoryReelSettings), token cached in settings
     private var bearerToken: String? = null
-    private var deviceId: String? = null
+    private val deviceId: String get() = StoryReelSettings.deviceId
+    private val authMutex = kotlinx.coroutines.sync.Mutex()
 
     // ---------------------------------------------------------------- logging
 
@@ -68,7 +70,7 @@ class StoryReelProvider : MainAPI() {
      * - "deviceId", "clientPlatform", "appId" are lowercase/camelCase (not DeviceId/Platform/Appid)
      */
     private fun headers(): Map<String, String> {
-        val did = deviceId ?: ""
+        val did = deviceId
         val h = mutableMapOf(
             "Content-Type" to "application/json",
             "Accept" to "application/json",
@@ -103,14 +105,34 @@ class StoryReelProvider : MainAPI() {
      * Helper to POST JSON and return raw text, logging truncated response.
      */
     private suspend fun apiPost(url: String, body: String = "{}", extraHeaders: Map<String, String> = emptyMap()): String {
-        val resp = app.post(
+        var resp = app.post(
             url,
             requestBody = body.toRequestBody("application/json".toMediaType()),
             headers = headers() + extraHeaders
         ).text
         dbg("POST $url -> ${resp.take(200)}")
+        // 20001 = token empty, 20002 = token error → stale/invalid token: re-login once and retry.
+        if (!url.contains("/login/") && isTokenError(resp)) {
+            dbg("apiPost: token error, clearing + re-authenticating")
+            bearerToken = null
+            StoryReelSettings.clearAuth()
+            authenticate()
+            if (bearerToken != null) {
+                resp = app.post(
+                    url,
+                    requestBody = body.toRequestBody("application/json".toMediaType()),
+                    headers = headers() + extraHeaders
+                ).text
+                dbg("POST(retry) $url -> ${resp.take(200)}")
+            }
+        }
         return resp
     }
+
+    private fun isTokenError(resp: String): Boolean = try {
+        val s = JSONObject(resp).optInt("status", -1)
+        s == 20001 || s == 20002
+    } catch (e: Exception) { false }
 
     /**
      * Helper to GET and return raw text, logging truncated response.
@@ -160,37 +182,48 @@ class StoryReelProvider : MainAPI() {
      */
     private suspend fun authenticate() {
         if (bearerToken != null) return
-        if (deviceId == null) deviceId = UUID.randomUUID().toString()
-        dbg("Auth: starting, deviceCode=$deviceId")
+        // Reuse a previously cached token (persisted) if present.
+        StoryReelSettings.authToken?.let { bearerToken = it; return }
 
-        val endpoints = listOf(
-            "login/v4/initLogin",
-            "login/v3/umbrellaLogin",
-            "login/loginMobile"
-        )
-        for (ep in endpoints) {
-            try {
-                val seq = UUID.randomUUID().toString()
-                val (secretKey, traceParam) =
-                    StoryReelCrypto.buildLoginSignature(deviceId!!, seq, APP_VERSION)
-                val body = JSONObject().apply {
-                    put("deviceCode", deviceId)
-                    put("seq", seq)
-                    put("secretKey", secretKey)
-                }.toString()
-                val resp = apiPost("$apiBase/$ep", body, mapOf("TraceParam" to traceParam))
-                extractToken(resp)?.let {
-                    bearerToken = it
-                    dbg("Auth: GOT TOKEN from $ep: ${it.take(30)}...")
-                    return
+        // Serialize logins so concurrent tab loads don't each start a separate login
+        // (that race bound the token to one device UUID while data requests used another).
+        authMutex.withLock {
+            if (bearerToken != null) return
+            StoryReelSettings.authToken?.let { bearerToken = it; return }
+
+            val dc = deviceId                 // stable, persistent
+            val rc4 = StoryReelSettings.rc4Key // stable, persistent
+            dbg("Auth: starting, deviceCode=$dc")
+
+            val endpoints = listOf(
+                "login/v4/initLogin",
+                "login/v3/umbrellaLogin",
+                "login/loginMobile"
+            )
+            for (ep in endpoints) {
+                try {
+                    val seq = UUID.randomUUID().toString()
+                    val (secretKey, traceParam) =
+                        StoryReelCrypto.buildLoginSignature(dc, seq, APP_VERSION, rc4)
+                    val body = JSONObject().apply {
+                        put("deviceCode", dc)
+                        put("seq", seq)
+                        put("secretKey", secretKey)
+                    }.toString()
+                    val resp = apiPost("$apiBase/$ep", body, mapOf("TraceParam" to traceParam))
+                    extractToken(resp)?.let {
+                        bearerToken = it
+                        StoryReelSettings.authToken = it
+                        dbg("Auth: GOT TOKEN from $ep: ${it.take(30)}...")
+                        return
+                    }
+                    dbg("Auth: $ep -> ${resp.take(300)}")
+                } catch (e: Exception) {
+                    dbg("Auth: $ep error: ${e.message}")
                 }
-                dbg("Auth: $ep -> ${resp.take(300)}")
-            } catch (e: Exception) {
-                dbg("Auth: $ep error: ${e.message}")
             }
+            dbg("Auth: ALL METHODS FAILED — will try data endpoints without token")
         }
-
-        dbg("Auth: ALL METHODS FAILED — will try data endpoints without token")
     }
 
     // ---------------------------------------------------------------- home

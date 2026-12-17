@@ -93,11 +93,10 @@ object StoryReelCrypto {
     }
 
     /**
-     * Build the signed login payload for a tourist login.
+     * Build the signed login payload for a tourist login, using a (persistent) RC4 key.
      * @return Pair(secretKey, traceParam)
      */
-    fun buildLoginSignature(deviceCode: String, seq: String, androidVersion: String): Pair<String, String> {
-        val rc4key = randomKey(32)
+    fun buildLoginSignature(deviceCode: String, seq: String, androidVersion: String, rc4key: String): Pair<String, String> {
         val secretKey = rsaEncrypt(rc4key.toByteArray(Charsets.UTF_8))
         // form field order: deviceCode, seq, secretKey — then append androidVersion header value
         val concat = deviceCode + seq + secretKey + androidVersion

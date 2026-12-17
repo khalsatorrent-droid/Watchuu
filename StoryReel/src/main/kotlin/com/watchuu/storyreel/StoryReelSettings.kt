@@ -38,6 +38,40 @@ object StoryReelSettings {
         get() = prefs?.getBoolean("debug_log", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("debug_log", v)?.apply() }
 
+    @Volatile private var cachedDeviceId: String? = null
+    @Volatile private var cachedRc4Key: String? = null
+
+    /** Persistent device ID (like the app's ReelDeviceHelper) — generated once, reused. */
+    @get:Synchronized
+    val deviceId: String
+        get() {
+            cachedDeviceId?.let { return it }
+            val id = prefs?.getString("device_id", null) ?: java.util.UUID.randomUUID().toString()
+            prefs?.edit()?.putString("device_id", id)?.apply()
+            cachedDeviceId = id
+            return id
+        }
+
+    /** Persistent RC4 key (like the app's cl.wis.U) — generated once, reused across logins. */
+    @get:Synchronized
+    val rc4Key: String
+        get() {
+            cachedRc4Key?.let { return it }
+            val k = prefs?.getString("rc4_key", null) ?: StoryReelCrypto.randomKey(32)
+            prefs?.edit()?.putString("rc4_key", k)?.apply()
+            cachedRc4Key = k
+            return k
+        }
+
+    /** Cached auth token, persisted so it survives across browses. */
+    var authToken: String?
+        get() = prefs?.getString("auth_token", null)
+        set(v) { prefs?.edit()?.putString("auth_token", v)?.apply() }
+
+    fun clearAuth() {
+        prefs?.edit()?.remove("auth_token")?.apply()
+    }
+
     fun appendLog(msg: String) {
         synchronized(logBuffer) {
             if (logBuffer.size >= MAX_LOG_LINES) logBuffer.removeFirst()
@@ -161,7 +195,8 @@ object StoryReelSettings {
         })
 
         root.addView(button("Clear Auth (re-login)") {
-            Toast.makeText(act, "Auth will be refreshed on next browse", Toast.LENGTH_SHORT).show()
+            clearAuth()
+            Toast.makeText(act, "Auth cleared — will re-login on next browse", Toast.LENGTH_SHORT).show()
         })
 
         val scroll = ScrollView(act).apply { addView(root) }

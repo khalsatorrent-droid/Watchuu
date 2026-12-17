@@ -777,16 +777,17 @@ class StoryReelProvider : MainAPI() {
             val resp = apiPost("$apiBase/hiDrama/dramaListV5", body)
             val list = JSONObject(resp).optJSONObject("data")?.optJSONArray("dramaListResponseList")
                 ?: return
-            data class Ep(val num: Int, val id: String, val locked: Boolean)
+            data class Ep(val num: Int, val id: String)
             val eps = (0 until list.length()).mapNotNull { i ->
-                list.optJSONObject(i)?.let { Ep(it.optInt("episodeNum"), it.optString("id"), it.optInt("lock", 1) == 2) }
+                list.optJSONObject(i)?.let { Ep(it.optInt("episodeNum"), it.optString("id")) }
             }.sortedBy { it.num }
 
+            // Gold unlock is idempotent (status 20020 when already unlocked) and uncapped,
+            // so walk every episode up to the target in order. Don't trust the stale
+            // "lock" field; only skip episodes we've already confirmed unlocked.
             for (ep in eps) {
                 if (ep.num > targetEpisodeNum) break
                 if (StoryReelSettings.isUnlocked(ep.id)) continue
-                // lock != 2 means free/already-unlocked for this account → remember & skip.
-                if (!ep.locked) { StoryReelSettings.markUnlocked(ep.id); continue }
                 if (!unlockEpisode(ep.id)) {
                     dbg("unlockUpTo: stopped at ep ${ep.num} (${ep.id})")
                     break

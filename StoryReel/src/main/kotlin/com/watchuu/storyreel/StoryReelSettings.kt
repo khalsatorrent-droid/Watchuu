@@ -75,15 +75,17 @@ object StoryReelSettings {
     /** Episode drama ids we've already unlocked (persisted) — the dramaListV5 "lock"
      *  field stays stale after unlock, so we track our own set to avoid re-spending
      *  limited ad credits / gold on episodes already unlocked. */
+    // key is versioned (v2) to discard an earlier set that was poisoned by marking
+    // episodes from the unreliable dramaListV5 "lock" field.
     @Synchronized
     fun isUnlocked(epId: String): Boolean =
-        prefs?.getStringSet("unlocked_eps", emptySet())?.contains(epId) ?: false
+        prefs?.getStringSet("unlocked_eps2", emptySet())?.contains(epId) ?: false
 
     @Synchronized
     fun markUnlocked(epId: String) {
-        val cur = HashSet(prefs?.getStringSet("unlocked_eps", emptySet()) ?: emptySet())
+        val cur = HashSet(prefs?.getStringSet("unlocked_eps2", emptySet()) ?: emptySet())
         cur.add(epId)
-        prefs?.edit()?.putStringSet("unlocked_eps", cur)?.apply()
+        prefs?.edit()?.putStringSet("unlocked_eps2", cur)?.apply()
     }
 
     fun appendLog(msg: String) {

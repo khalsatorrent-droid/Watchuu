@@ -103,70 +103,100 @@ class StoryReelProvider : MainAPI() {
     }
 
     /**
-     * Extract token from a standard API response JSON.
+     * Extract token from API response.
+     * StoryReel uses "status":1 for success (not "code").
+     * Token can be at data.token, data.userInfo.token, or data.userToken.
      */
     private fun extractToken(resp: String): String? {
         return try {
             val json = JSONObject(resp)
-            val code = json.optInt("code", -1)
-            if (code == 1) {
-                val data = json.optJSONObject("data")
-                data?.optString("token")?.takeIf { it.isNotBlank() }
-            } else null
+            val status = json.optInt("status", -1)
+            if (status != 1) return null
+
+            val data = json.optJSONObject("data") ?: return null
+            // Try direct token
+            data.optString("token").takeIf { it.isNotBlank() }?.let { return it }
+            // Try nested in userInfo
+            data.optJSONObject("userInfo")?.optString("token")?.takeIf { it.isNotBlank() }?.let { return it }
+            // Try userToken
+            data.optString("userToken").takeIf { it.isNotBlank() }?.let { return it }
+            null
         } catch (e: Exception) {
             null
         }
     }
 
     /**
-     * Auth flow — tries multiple methods to get an API token.
-     * Logs raw responses for debugging since code=-1 means
-     * the response may not be valid JSON or may lack a code field.
+     * Auth flow — the initLogin endpoint requires deviceId in the body.
+     * The error "设备唯一编号不能为空" confirmed this.
+     * deviceUserInfo requires an existing token (status 20001), so it's
+     * NOT for creating tokens — only for fetching user info after login.
      */
     private suspend fun authenticate() {
         if (bearerToken != null) return
         if (deviceId == null) deviceId = UUID.randomUUID().toString()
         dbg("Auth: starting, deviceId=$deviceId")
 
-        // Method 1: initLogin as tourist (loginType=7, no token)
+        // Method 1: initLogin as tourist — deviceId is REQUIRED in body
         try {
-            val body = JSONObject().apply { put("loginType", 7) }.toString()
+            val body = JSONObject().apply {
+                put("loginType", 7)
+                put("deviceId", deviceId)
+                put("deviceType", 2)
+                put("platform", "android")
+                put("channelCode", "google")
+                put("versionCode", "2028000")
+                put("appVersion", "2.28.0")
+                put("packageName", "com.storyreel.tv.android")
+            }.toString()
             val resp = apiPost("$apiBase/login/v4/initLogin", body)
             extractToken(resp)?.let {
                 bearerToken = it
-                dbg("Auth: token from initLogin: ${it.take(20)}...")
+                dbg("Auth: GOT TOKEN from initLogin: ${it.take(30)}...")
                 return
             }
+            // Log the full response for debugging
+            dbg("Auth: initLogin no token extracted, full: ${resp.take(500)}")
         } catch (e: Exception) {
             dbg("Auth: initLogin exception: ${e.message}")
         }
 
-        // Method 2: deviceUserInfo
+        // Method 2: umbrellaLogin with deviceId in body
         try {
-            val resp = apiPost("$apiBase/hiUser/deviceUserInfo")
-            extractToken(resp)?.let {
-                bearerToken = it
-                dbg("Auth: token from deviceUserInfo: ${it.take(20)}...")
-                return
-            }
-        } catch (e: Exception) {
-            dbg("Auth: deviceUserInfo exception: ${e.message}")
-        }
-
-        // Method 3: umbrellaLogin
-        try {
-            val body = JSONObject().apply { put("loginType", 7) }.toString()
+            val body = JSONObject().apply {
+                put("loginType", 7)
+                put("deviceId", deviceId)
+                put("platform", "android")
+            }.toString()
             val resp = apiPost("$apiBase/login/v3/umbrellaLogin", body)
             extractToken(resp)?.let {
                 bearerToken = it
-                dbg("Auth: token from umbrellaLogin: ${it.take(20)}...")
+                dbg("Auth: GOT TOKEN from umbrellaLogin: ${it.take(30)}...")
                 return
             }
+            dbg("Auth: umbrellaLogin no token, full: ${resp.take(500)}")
         } catch (e: Exception) {
             dbg("Auth: umbrellaLogin exception: ${e.message}")
         }
 
-        // Method 4: Firebase anonymous sign-in
+        // Method 3: loginMobile with just deviceId (tourist registration)
+        try {
+            val body = JSONObject().apply {
+                put("deviceId", deviceId)
+                put("loginType", 7)
+            }.toString()
+            val resp = apiPost("$apiBase/login/loginMobile", body)
+            extractToken(resp)?.let {
+                bearerToken = it
+                dbg("Auth: GOT TOKEN from loginMobile: ${it.take(30)}...")
+                return
+            }
+            dbg("Auth: loginMobile no token, full: ${resp.take(500)}")
+        } catch (e: Exception) {
+            dbg("Auth: loginMobile exception: ${e.message}")
+        }
+
+        // Method 4: Firebase anonymous sign-in (disabled but try anyway)
         try {
             dbg("Auth: trying Firebase")
             val fbBody = """{"returnSecureToken":true}"""
@@ -181,18 +211,17 @@ class StoryReelProvider : MainAPI() {
             val idToken = fbJson.optString("idToken")
 
             if (idToken.isNotBlank()) {
-                // Try initLogin with Firebase token
                 val body = JSONObject().apply {
                     put("loginType", 7)
                     put("loginToken", idToken)
+                    put("deviceId", deviceId)
                 }.toString()
                 val resp = apiPost("$apiBase/login/v4/initLogin", body)
                 extractToken(resp)?.let {
                     bearerToken = it
-                    dbg("Auth: token from Firebase+initLogin: ${it.take(20)}...")
+                    dbg("Auth: GOT TOKEN from Firebase+initLogin: ${it.take(30)}...")
                     return
                 }
-                // Use Firebase idToken directly
                 bearerToken = idToken
                 dbg("Auth: using Firebase idToken directly")
                 return
@@ -201,8 +230,7 @@ class StoryReelProvider : MainAPI() {
             dbg("Auth: Firebase exception: ${e.message}")
         }
 
-        // Method 5: Try without auth — some endpoints may work
-        dbg("Auth: all methods exhausted, trying without token")
+        dbg("Auth: ALL METHODS FAILED — no token obtained")
     }
 
     // ---------------------------------------------------------------- home
@@ -238,7 +266,7 @@ class StoryReelProvider : MainAPI() {
                 dbg("MainPage: response not JSON: ${respText.take(300)}")
                 JSONObject()
             }
-            dbg("MainPage: response code=${json.optInt("code", -1)}")
+            dbg("MainPage: response status=${json.optInt("status", -1)}")
 
             val data = json.optJSONObject("data")
 

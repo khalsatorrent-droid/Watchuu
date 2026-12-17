@@ -5,6 +5,7 @@ import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
+import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -298,7 +299,7 @@ class FapHouseProvider : MainAPI() {
         }
 
         Regex("""https?://[^"'<>\s\\]+?\.(?:mp4|m3u8)[^"'<>\s\\]*""")
-            .findAll(html)
+            .findAll(html.replace("\\/", "/"))
             .map { it.value.replace("&amp;", "&") }
             .filter { isWantedMedia(it) }
             .forEach { media.add(it) }

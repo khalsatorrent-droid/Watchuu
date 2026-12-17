@@ -125,16 +125,19 @@ class StoryReelProvider : MainAPI() {
                 requestBody = wireBody.toRequestBody("application/json;charset=utf-8".toMediaType()),
                 headers = hdrs + extraHeaders
             ).text
-            // Decrypt encrypted responses. Server returns hex(RC4(json)) for encrypted
-            // endpoints; plain error responses (Spring 500, JSON) are passed through.
-            if (encrypt && raw.isNotBlank() && raw.matches(Regex("^[0-9a-fA-F]+$")) && raw.length % 2 == 0) {
-                return try {
-                    val dec = StoryReelCrypto.decryptHex(raw, rc4)
-                    dbg("POST $url -> [decrypted] ${dec.take(200)}")
-                    dec
+            // Decrypt encrypted responses. Server wraps the encrypted payload as
+            // {"result":"<hex>"} where hex = RC4(json). Plain responses (errors,
+            // Spring 500) have no "result" field and pass through unchanged.
+            if (encrypt && raw.isNotBlank()) {
+                try {
+                    val resultHex = JSONObject(raw).optString("result", "")
+                    if (resultHex.isNotBlank() && resultHex.matches(Regex("^[0-9a-fA-F]+$"))) {
+                        val dec = StoryReelCrypto.decryptHex(resultHex, rc4)
+                        dbg("POST $url -> [decrypted] ${dec.take(220)}")
+                        return dec
+                    }
                 } catch (e: Exception) {
-                    dbg("POST $url -> [decrypt failed] ${raw.take(120)}")
-                    raw
+                    dbg("POST $url -> [decrypt failed] ${e.message}")
                 }
             }
             dbg("POST $url -> ${raw.take(200)}")

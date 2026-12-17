@@ -723,16 +723,17 @@ class StoryReelProvider : MainAPI() {
     private suspend fun unlockEpisode(epId: String): Boolean {
         if (StoryReelSettings.isUnlocked(epId)) return true
 
-        // 1) Gold unlock — unlimited.
+        // 1) Gold unlock — unlimited. status 0 = unlocked now; 20020 = already unlocked.
         try {
             val body = JSONObject().apply {
                 put("businessId", epId)
                 put("autoUnlock", "true")
             }.toString()
             val resp = apiPost("$apiBase/hiDrama/dramaUnLockByGoldV3", body)
-            if (isOk(resp) || resp.contains("already", true) || resp.contains("已解锁")) {
+            val st = try { JSONObject(resp).optInt("status", -1) } catch (e: Exception) { -1 }
+            if (st == 0 || st == 20020 || resp.contains("has been unlocked", true) || resp.contains("已解锁")) {
                 StoryReelSettings.markUnlocked(epId)
-                dbg("unlockEpisode($epId): gold OK")
+                dbg("unlockEpisode($epId): gold OK (status=$st)")
                 return true
             }
             dbg("unlockEpisode($epId): gold -> ${resp.take(120)}")

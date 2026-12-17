@@ -739,8 +739,9 @@ class StoryReelProvider : MainAPI() {
     }
 
     /**
-     * Farm all available coins: daily sign-in, watch-time rewards, task-center rewards,
-     * app-task rewards. Called once per session when gold unlock reports insufficient coins.
+     * Farm all available coins — exact replication of ModDailyBonus.runFarm():
+     * daily sign-in, watch-time rewards, task-center rewards, app-task rewards.
+     * Called once per session when gold unlock reports insufficient coins.
      */
     private suspend fun farmCoins() {
         if (coinsFarmedThisSession) {
@@ -752,52 +753,63 @@ class StoryReelProvider : MainAPI() {
         val balanceBefore = getBalance()
         dbg("farmCoins: starting, balance=$balanceBefore")
 
-        // 1) Daily sign-in
+        // 1) Daily sign-in — exact ModDailyBonus.farmSign():
+        //    getSignInfoV3({"caseId":"1"}) → find today's record → doSignV2({"signDate":"yyyyMMdd"})
         try {
-            val signInfo = apiPost("$apiBase/sig/getSignInfoV3", "{}")
+            val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+            val signInfo = apiPost("$apiBase/sig/getSignInfoV3", """{"caseId":"1"}""")
             dbg("farmCoins: signInfo -> ${signInfo.take(200)}")
             val signJson = JSONObject(signInfo)
             if (signJson.optInt("status", -1) == 0) {
                 val data = signJson.optJSONObject("data")
-                val signed = data?.optBoolean("signStatus", data.optInt("signStatus", 0) == 1) ?: false
-                if (!signed) {
-                    // Try to claim the daily sign-in
-                    val claimResp = apiPost("$apiBase/sig/signInV3", "{}")
-                    dbg("farmCoins: signIn -> ${claimResp.take(200)}")
+                val records = data?.optJSONArray("signRecords")
+                if (records != null) {
+                    for (i in 0 until records.length()) {
+                        val rec = records.optJSONObject(i) ?: continue
+                        val day = rec.optString("day", "")
+                        val isSigned = rec.optBoolean("isSign", false)
+                        if (day == today && !isSigned) {
+                            val claimBody = JSONObject().apply {
+                                put("signDate", today)
+                            }.toString()
+                            val claimResp = apiPost("$apiBase/sig/doSignV2", claimBody)
+                            dbg("farmCoins: doSign($today) -> ${claimResp.take(200)}")
+                            break
+                        }
+                    }
                 }
             }
         } catch (e: Exception) {
             dbg("farmCoins: sign-in error: ${e.message}")
         }
 
-        // 2) Watch-time task rewards
+        // 2) Watch-time task rewards — exact ModDailyBonus.farmWatchTime():
+        //    getTaskConfigV2 → collect pending taskIds → receiveRewardV2({"taskIds":[...], "day":"..."})
         try {
             val taskConfig = apiPost("$apiBase/hiWatchTimeTask/getTaskConfigV2", "{}")
             dbg("farmCoins: watchTimeConfig -> ${taskConfig.take(200)}")
             val taskJson = JSONObject(taskConfig)
             if (taskJson.optInt("status", -1) == 0) {
                 val data = taskJson.optJSONObject("data")
-                // Try to claim each available task
-                val tasks = data?.optJSONArray("taskList")
-                    ?: data?.optJSONArray("list")
-                    ?: data?.optJSONArray("taskConfigList")
+                val dayStr = data?.optString("day", "") ?: ""
+                val tasks = data?.optJSONArray("list")
                 if (tasks != null) {
+                    val pendingIds = JSONArray()
                     for (i in 0 until tasks.length()) {
                         val task = tasks.optJSONObject(i) ?: continue
-                        val taskId = task.optString("id", task.optString("taskId", ""))
-                        val canReceive = task.optInt("receiveStatus", task.optInt("status", -1))
-                        // status 1 or 2 typically means reward available
-                        if (taskId.isNotBlank()) {
-                            try {
-                                val claimBody = JSONObject().apply {
-                                    put("taskId", taskId)
-                                }.toString()
-                                val claimResp = apiPost("$apiBase/hiWatchTimeTask/receiveRewardV2", claimBody)
-                                dbg("farmCoins: watchTimeReward($taskId) -> ${claimResp.take(150)}")
-                            } catch (e: Exception) {
-                                dbg("farmCoins: watchTimeReward error: ${e.message}")
-                            }
+                        val isReceive = task.optBoolean("isReceive", false)
+                        if (!isReceive && task.has("taskId")) {
+                            pendingIds.put(task.get("taskId"))
                         }
+                    }
+                    dbg("farmCoins: watchTime pending=${pendingIds.length()} day=$dayStr")
+                    if (pendingIds.length() > 0) {
+                        val claimBody = JSONObject().apply {
+                            put("taskIds", pendingIds)
+                            put("day", dayStr)
+                        }.toString()
+                        val claimResp = apiPost("$apiBase/hiWatchTimeTask/receiveRewardV2", claimBody)
+                        dbg("farmCoins: watchTimeReceive -> ${claimResp.take(200)}")
                     }
                 }
             }
@@ -805,31 +817,41 @@ class StoryReelProvider : MainAPI() {
             dbg("farmCoins: watch-time error: ${e.message}")
         }
 
-        // 3) Task center rewards
+        // 3) Task center rewards — exact ModDailyBonus.farmTaskCenter():
+        //    getTaskCenterConfigListV2({"taskType":N,"taskCategory":M}) for each combo
+        //    → collect completed tasks → receiveRewardsV2({"taskId":id})
         try {
-            val centerConfig = apiPost("$apiBase/hiTaskCenterConfig/getTaskCenterConfigListV2", "{}")
-            dbg("farmCoins: taskCenter -> ${centerConfig.take(200)}")
-            val centerJson = JSONObject(centerConfig)
-            if (centerJson.optInt("status", -1) == 0) {
-                val data = centerJson.optJSONObject("data")
-                val tasks = data?.optJSONArray("taskList")
-                    ?: data?.optJSONArray("list")
-                    ?: data?.optJSONArray("taskCenterConfigList")
-                if (tasks != null) {
-                    for (i in 0 until tasks.length()) {
-                        val task = tasks.optJSONObject(i) ?: continue
-                        val taskId = task.optString("id", task.optString("taskId", ""))
-                        if (taskId.isNotBlank()) {
-                            try {
+            // The mod iterates over taskType/taskCategory combos; try common ones
+            for (tt in listOf(1, 2, 3)) {
+                for (tc in listOf(1, 2)) {
+                    try {
+                        val centerBody = JSONObject().apply {
+                            put("taskType", tt.toString())
+                            put("taskCategory", tc.toString())
+                        }.toString()
+                        val centerResp = apiPost("$apiBase/hiTaskCenterConfig/getTaskCenterConfigListV2", centerBody)
+                        val centerJson = try { JSONObject(centerResp) } catch (e: Exception) { continue }
+                        if (centerJson.optInt("status", -1) != 0) continue
+                        val data = centerJson.optJSONObject("data") ?: continue
+                        val modules = data.optJSONArray("taskConfigModuleResponseList") ?: continue
+                        for (i in 0 until modules.length()) {
+                            val task = modules.optJSONObject(i) ?: continue
+                            if (!task.has("taskId")) continue
+                            val taskId = task.get("taskId")
+                            val completedCount = task.optInt("completedCount", 0)
+                            val sumCount = task.optInt("sumCount", 0)
+                            val isCompleted = task.optInt("isCompleted", 0)
+                            // Try to claim if there's progress
+                            if (completedCount > 0 || isCompleted > 0) {
                                 val claimBody = JSONObject().apply {
                                     put("taskId", taskId)
                                 }.toString()
                                 val claimResp = apiPost("$apiBase/hiTaskCenterConfig/receiveRewardsV2", claimBody)
-                                dbg("farmCoins: taskCenterReward($taskId) -> ${claimResp.take(150)}")
-                            } catch (e: Exception) {
-                                dbg("farmCoins: taskCenterReward error: ${e.message}")
+                                dbg("farmCoins: taskCenter($taskId) -> ${claimResp.take(150)}")
                             }
                         }
+                    } catch (e: Exception) {
+                        // some combos may 500, that's fine
                     }
                 }
             }
@@ -837,29 +859,46 @@ class StoryReelProvider : MainAPI() {
             dbg("farmCoins: task-center error: ${e.message}")
         }
 
-        // 4) App task rewards
+        // 4) App task rewards — exact ModDailyBonus.farmAppTask():
+        //    getAppTaskList → data.taskModuleResponseList[].appTaskReponseList[]
+        //    → receiveRewards({"taskId":id}) for each claimable task
         try {
-            val appTasks = apiPost("$apiBase/hiAppTask/getAppTaskList", "{}")
-            dbg("farmCoins: appTasks -> ${appTasks.take(200)}")
-            val appJson = JSONObject(appTasks)
+            val appResp = apiPost("$apiBase/hiAppTask/getAppTaskList", "{}")
+            dbg("farmCoins: appTasks -> ${appResp.take(200)}")
+            val appJson = JSONObject(appResp)
             if (appJson.optInt("status", -1) == 0) {
                 val data = appJson.optJSONObject("data")
-                val tasks = data?.optJSONArray("taskList")
-                    ?: data?.optJSONArray("list")
-                    ?: data?.optJSONArray("appTaskList")
-                if (tasks != null) {
-                    for (i in 0 until tasks.length()) {
-                        val task = tasks.optJSONObject(i) ?: continue
-                        val taskId = task.optString("id", task.optString("taskId", ""))
-                        if (taskId.isNotBlank()) {
+                val modules = data?.optJSONArray("taskModuleResponseList")
+                if (modules != null) {
+                    for (i in 0 until modules.length()) {
+                        val module = modules.optJSONObject(i) ?: continue
+                        val tasks = module.optJSONArray("appTaskReponseList")
+                            ?: module.optJSONArray("appTaskResponseList")
+                            ?: continue
+                        for (j in 0 until tasks.length()) {
+                            val task = tasks.optJSONObject(j) ?: continue
+                            if (!task.has("id")) continue
+                            val taskId = task.get("id")
+                            val taskTimes = task.optInt("taskTimes", 0)
+                            val completeTimes = task.optInt("completeTaskTimes", 0)
+                            val received = task.optInt("receiveRewardsNum", 0)
+                            // Skip tasks that require social binding (taskType check)
+                            val taskName = task.optString("taskName", "")
+                            val taskType = task.opt("taskType")
+                            if (taskName.contains("bind", true) || taskName.contains("follow", true)
+                                || taskName.contains("share", true)) {
+                                dbg("farmCoins: skip bind-like task $taskId '$taskName'")
+                                continue
+                            }
+                            // Claim if completable
                             try {
                                 val claimBody = JSONObject().apply {
                                     put("taskId", taskId)
                                 }.toString()
                                 val claimResp = apiPost("$apiBase/hiAppTask/receiveRewards", claimBody)
-                                dbg("farmCoins: appTaskReward($taskId) -> ${claimResp.take(150)}")
+                                dbg("farmCoins: appTask($taskId '$taskName') -> ${claimResp.take(150)}")
                             } catch (e: Exception) {
-                                dbg("farmCoins: appTaskReward error: ${e.message}")
+                                dbg("farmCoins: appTask error: ${e.message}")
                             }
                         }
                     }

@@ -59,10 +59,16 @@ class StoryReelProvider : MainAPI() {
      * The StoryReel API rejects requests (code=0) without these headers.
      */
     private fun headers(): Map<String, String> {
+        val did = deviceId ?: ""
         val h = mutableMapOf(
             "Content-Type" to "application/json",
             "Accept" to "application/json",
-            "DeviceId" to (deviceId ?: ""),
+            // Device identifiers — the CommonParamsInterceptor sends these as HEADERS
+            // The server reads UniqueId from the header (not the body), confirmed by
+            // v6 logs: body-only uniqueId still got "唯一编号不能为空" (unique ID empty)
+            "DeviceId" to did,
+            "UniqueId" to did,
+            "DeviceUniqueId" to did,
             "Platform" to "android",
             "AppVersion" to "2.28.0",
             "LanguageCode" to "en",
@@ -132,126 +138,90 @@ class StoryReelProvider : MainAPI() {
     }
 
     /**
-     * Alternate API base URLs found in the app binary.
-     * The app has multiple base URLs — try them in order.
-     */
-    private val altApiBase = "https://api.storyreel.app/prod-api/16/app"
-
-    /**
      * Auth flow — based on thorough reverse engineering of the StoryReel APK.
      *
-     * Binary analysis findings:
-     * - AccountRemoteStore.createTourist() calls getDeviceId() then initLogin
-     * - classes7.dex (where createTourist lives) has "deviceId" and "uniqueId" fields
-     *   but NOT "deviceCode" — that string is only in classes6.dex
-     * - The CommonParamsInterceptor adds common fields to request bodies
-     * - ByteDance AppLog SDK provides device_id, udid, openudid identifiers
-     * - The error "设备唯一编号不能为空" means the deviceId field value isn't reaching the server
+     * Key insight from v6 logs:
+     * - initLogin with deviceId+uniqueId in BODY got TWO errors (device ID + unique ID empty)
+     * - initLogin with ALL fields in BODY got ONE error (only unique ID empty)
+     * - This means the server reads UniqueId from HEADERS, not body!
+     * - The CommonParamsInterceptor adds DeviceId, UniqueId, DeviceUniqueId as headers
+     * - v7 fix: added UniqueId + DeviceUniqueId to headers() method
      *
-     * Strategy: try multiple field name combinations and both API base URLs.
+     * Now initLogin body only needs loginType — device IDs come from headers.
      */
     private suspend fun authenticate() {
         if (bearerToken != null) return
         if (deviceId == null) deviceId = UUID.randomUUID().toString()
         dbg("Auth: starting, deviceId=$deviceId")
 
-        // Try each login strategy on both base URLs
-        val bases = listOf(apiBase, altApiBase)
-        for (base in bases) {
-            val baseLabel = if (base == apiBase) "prod" else "alt"
-
-            // Strategy 1: initLogin with "deviceId" field (from classes7.dex analysis)
-            // The createTourist method in classes7.dex uses deviceId, not deviceCode
-            try {
-                val body = JSONObject().apply {
-                    put("loginType", 7)
-                    put("deviceId", deviceId)
-                    put("uniqueId", deviceId)
-                }.toString()
-                val resp = apiPost("$base/login/v4/initLogin", body)
-                extractToken(resp)?.let {
-                    bearerToken = it
-                    dbg("Auth[$baseLabel]: GOT TOKEN from initLogin(deviceId): ${it.take(30)}...")
-                    if (base == altApiBase) apiBase = altApiBase  // switch to working base
-                    return
-                }
-                dbg("Auth[$baseLabel]: initLogin(deviceId) -> ${resp.take(300)}")
-            } catch (e: Exception) {
-                dbg("Auth[$baseLabel]: initLogin(deviceId) error: ${e.message}")
+        // Strategy 1: initLogin as tourist (loginType=7)
+        // Device IDs are now in headers (DeviceId, UniqueId, DeviceUniqueId)
+        try {
+            val body = JSONObject().apply {
+                put("loginType", 7)
+            }.toString()
+            val resp = apiPost("$apiBase/login/v4/initLogin", body)
+            extractToken(resp)?.let {
+                bearerToken = it
+                dbg("Auth: GOT TOKEN from initLogin(minimal): ${it.take(30)}...")
+                return
             }
+            dbg("Auth: initLogin(minimal) -> ${resp.take(300)}")
+        } catch (e: Exception) {
+            dbg("Auth: initLogin(minimal) error: ${e.message}")
+        }
 
-            // Strategy 2: initLogin with ALL possible field names
-            try {
-                val body = JSONObject().apply {
-                    put("loginType", 7)
-                    put("deviceId", deviceId)
-                    put("uniqueId", deviceId)
-                    put("deviceCode", deviceId)
-                    put("deviceUniqueId", deviceId)
-                    put("udid", deviceId)
-                    put("openUdid", deviceId)
-                    put("clientUdid", deviceId)
-                    // Common params that the interceptor normally adds to body
-                    put("appId", 16)
-                    put("deviceType", 2)
-                    put("platform", "android")
-                    put("versionCode", "2028000")
-                    put("appVersion", "2.28.0")
-                    put("packageName", "com.storyreel.tv.android")
-                    put("channelCode", "google")
-                    put("countryCode", "US")
-                    put("languageCode", "en")
-                }.toString()
-                val resp = apiPost("$base/login/v4/initLogin", body)
-                extractToken(resp)?.let {
-                    bearerToken = it
-                    dbg("Auth[$baseLabel]: GOT TOKEN from initLogin(all): ${it.take(30)}...")
-                    if (base == altApiBase) apiBase = altApiBase
-                    return
-                }
-                dbg("Auth[$baseLabel]: initLogin(all) -> ${resp.take(300)}")
-            } catch (e: Exception) {
-                dbg("Auth[$baseLabel]: initLogin(all) error: ${e.message}")
+        // Strategy 2: initLogin with device IDs in both headers AND body
+        try {
+            val body = JSONObject().apply {
+                put("loginType", 7)
+                put("deviceId", deviceId)
+                put("uniqueId", deviceId)
+                put("deviceUniqueId", deviceId)
+                put("deviceCode", deviceId)
+                put("udid", deviceId)
+            }.toString()
+            val resp = apiPost("$apiBase/login/v4/initLogin", body)
+            extractToken(resp)?.let {
+                bearerToken = it
+                dbg("Auth: GOT TOKEN from initLogin(full): ${it.take(30)}...")
+                return
             }
+            dbg("Auth: initLogin(full) -> ${resp.take(300)}")
+        } catch (e: Exception) {
+            dbg("Auth: initLogin(full) error: ${e.message}")
+        }
 
-            // Strategy 3: umbrellaLogin
-            try {
-                val body = JSONObject().apply {
-                    put("loginType", 7)
-                    put("deviceId", deviceId)
-                    put("uniqueId", deviceId)
-                    put("platform", "android")
-                }.toString()
-                val resp = apiPost("$base/login/v3/umbrellaLogin", body)
-                extractToken(resp)?.let {
-                    bearerToken = it
-                    dbg("Auth[$baseLabel]: GOT TOKEN from umbrellaLogin: ${it.take(30)}...")
-                    if (base == altApiBase) apiBase = altApiBase
-                    return
-                }
-                dbg("Auth[$baseLabel]: umbrellaLogin -> ${resp.take(300)}")
-            } catch (e: Exception) {
-                dbg("Auth[$baseLabel]: umbrellaLogin error: ${e.message}")
+        // Strategy 3: umbrellaLogin
+        try {
+            val body = JSONObject().apply {
+                put("loginType", 7)
+            }.toString()
+            val resp = apiPost("$apiBase/login/v3/umbrellaLogin", body)
+            extractToken(resp)?.let {
+                bearerToken = it
+                dbg("Auth: GOT TOKEN from umbrellaLogin: ${it.take(30)}...")
+                return
             }
+            dbg("Auth: umbrellaLogin -> ${resp.take(300)}")
+        } catch (e: Exception) {
+            dbg("Auth: umbrellaLogin error: ${e.message}")
+        }
 
-            // Strategy 4: loginMobile
-            try {
-                val body = JSONObject().apply {
-                    put("loginType", 7)
-                    put("deviceId", deviceId)
-                    put("uniqueId", deviceId)
-                }.toString()
-                val resp = apiPost("$base/login/loginMobile", body)
-                extractToken(resp)?.let {
-                    bearerToken = it
-                    dbg("Auth[$baseLabel]: GOT TOKEN from loginMobile: ${it.take(30)}...")
-                    if (base == altApiBase) apiBase = altApiBase
-                    return
-                }
-                dbg("Auth[$baseLabel]: loginMobile -> ${resp.take(300)}")
-            } catch (e: Exception) {
-                dbg("Auth[$baseLabel]: loginMobile error: ${e.message}")
+        // Strategy 4: loginMobile
+        try {
+            val body = JSONObject().apply {
+                put("loginType", 7)
+            }.toString()
+            val resp = apiPost("$apiBase/login/loginMobile", body)
+            extractToken(resp)?.let {
+                bearerToken = it
+                dbg("Auth: GOT TOKEN from loginMobile: ${it.take(30)}...")
+                return
             }
+            dbg("Auth: loginMobile -> ${resp.take(300)}")
+        } catch (e: Exception) {
+            dbg("Auth: loginMobile error: ${e.message}")
         }
 
         // Strategy 5: Firebase anonymous sign-in
@@ -269,12 +239,9 @@ class StoryReelProvider : MainAPI() {
             val idToken = fbJson.optString("idToken")
 
             if (idToken.isNotBlank()) {
-                // Try using Firebase token with initLogin
                 val body = JSONObject().apply {
                     put("loginType", 7)
                     put("loginToken", idToken)
-                    put("deviceId", deviceId)
-                    put("uniqueId", deviceId)
                 }.toString()
                 val resp = apiPost("$apiBase/login/v4/initLogin", body)
                 extractToken(resp)?.let {
@@ -282,28 +249,12 @@ class StoryReelProvider : MainAPI() {
                     dbg("Auth: GOT TOKEN from Firebase+initLogin: ${it.take(30)}...")
                     return
                 }
-                // Use Firebase token directly as last resort
                 bearerToken = idToken
                 dbg("Auth: using Firebase idToken directly")
                 return
             }
         } catch (e: Exception) {
             dbg("Auth: Firebase exception: ${e.message}")
-        }
-
-        // Strategy 6: Try to use the app without auth
-        // Some endpoints may work without a token — test with hiUser/config
-        try {
-            dbg("Auth: trying config endpoint without token")
-            val resp = apiPost("$apiBase/hiUser/config")
-            dbg("Auth: config response -> ${resp.take(300)}")
-            val json = JSONObject(resp)
-            if (json.optInt("status") == 1) {
-                dbg("Auth: config works without token! Proceeding without auth")
-                // Don't set token — data endpoints might also work without it
-            }
-        } catch (e: Exception) {
-            dbg("Auth: config error: ${e.message}")
         }
 
         dbg("Auth: ALL METHODS FAILED — will try data endpoints without token")

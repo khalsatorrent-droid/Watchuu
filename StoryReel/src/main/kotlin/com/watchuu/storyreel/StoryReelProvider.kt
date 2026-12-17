@@ -138,63 +138,61 @@ class StoryReelProvider : MainAPI() {
     }
 
     /**
+     * Common body params that the app's CommonParamsInterceptor adds to every request body.
+     * CRITICAL: field names are CASE-SENSITIVE. The interceptor (classes6.dex) uses
+     * "UniqueId" (capital U, capital I) — NOT "uniqueId" (lowercase u).
+     * The server validates against these exact field names.
+     */
+    private fun commonBodyParams(): JSONObject {
+        val did = deviceId ?: ""
+        return JSONObject().apply {
+            put("deviceId", did)
+            put("UniqueId", did)           // Capital U — from CommonParamsInterceptor in classes6.dex
+            put("deviceUniqueId", did)
+            put("deviceCode", did)
+            put("appId", 16)
+            put("deviceType", 2)
+            put("platform", "android")
+            put("versionCode", "2028000")
+            put("appVersion", "2.28.0")
+            put("packageName", "com.storyreel.tv.android")
+            put("channelCode", "google")
+            put("countryCode", "US")
+            put("languageCode", "en")
+        }
+    }
+
+    /**
      * Auth flow — based on thorough reverse engineering of the StoryReel APK.
      *
-     * Key insight from v6 logs:
-     * - initLogin with deviceId+uniqueId in BODY got TWO errors (device ID + unique ID empty)
-     * - initLogin with ALL fields in BODY got ONE error (only unique ID empty)
-     * - This means the server reads UniqueId from HEADERS, not body!
-     * - The CommonParamsInterceptor adds DeviceId, UniqueId, DeviceUniqueId as headers
-     * - v7 fix: added UniqueId + DeviceUniqueId to headers() method
-     *
-     * Now initLogin body only needs loginType — device IDs come from headers.
+     * Key insight from v7→v8: The CommonParamsInterceptor adds "UniqueId" (capital U)
+     * to request bodies — NOT "uniqueId" (lowercase). JSON field names are case-sensitive.
+     * This is why body field "uniqueId" was ignored — the server validates "UniqueId".
      */
     private suspend fun authenticate() {
         if (bearerToken != null) return
         if (deviceId == null) deviceId = UUID.randomUUID().toString()
         dbg("Auth: starting, deviceId=$deviceId")
 
-        // Strategy 1: initLogin as tourist (loginType=7)
-        // Device IDs are now in headers (DeviceId, UniqueId, DeviceUniqueId)
+        // Strategy 1: initLogin with correct field casing (UniqueId, not uniqueId)
         try {
-            val body = JSONObject().apply {
+            val body = commonBodyParams().apply {
                 put("loginType", 7)
             }.toString()
             val resp = apiPost("$apiBase/login/v4/initLogin", body)
             extractToken(resp)?.let {
                 bearerToken = it
-                dbg("Auth: GOT TOKEN from initLogin(minimal): ${it.take(30)}...")
+                dbg("Auth: GOT TOKEN from initLogin: ${it.take(30)}...")
                 return
             }
-            dbg("Auth: initLogin(minimal) -> ${resp.take(300)}")
+            dbg("Auth: initLogin -> ${resp.take(300)}")
         } catch (e: Exception) {
-            dbg("Auth: initLogin(minimal) error: ${e.message}")
+            dbg("Auth: initLogin error: ${e.message}")
         }
 
-        // Strategy 2: initLogin with device IDs in both headers AND body
+        // Strategy 2: umbrellaLogin
         try {
-            val body = JSONObject().apply {
-                put("loginType", 7)
-                put("deviceId", deviceId)
-                put("uniqueId", deviceId)
-                put("deviceUniqueId", deviceId)
-                put("deviceCode", deviceId)
-                put("udid", deviceId)
-            }.toString()
-            val resp = apiPost("$apiBase/login/v4/initLogin", body)
-            extractToken(resp)?.let {
-                bearerToken = it
-                dbg("Auth: GOT TOKEN from initLogin(full): ${it.take(30)}...")
-                return
-            }
-            dbg("Auth: initLogin(full) -> ${resp.take(300)}")
-        } catch (e: Exception) {
-            dbg("Auth: initLogin(full) error: ${e.message}")
-        }
-
-        // Strategy 3: umbrellaLogin
-        try {
-            val body = JSONObject().apply {
+            val body = commonBodyParams().apply {
                 put("loginType", 7)
             }.toString()
             val resp = apiPost("$apiBase/login/v3/umbrellaLogin", body)
@@ -208,9 +206,9 @@ class StoryReelProvider : MainAPI() {
             dbg("Auth: umbrellaLogin error: ${e.message}")
         }
 
-        // Strategy 4: loginMobile
+        // Strategy 3: loginMobile
         try {
-            val body = JSONObject().apply {
+            val body = commonBodyParams().apply {
                 put("loginType", 7)
             }.toString()
             val resp = apiPost("$apiBase/login/loginMobile", body)
@@ -222,6 +220,22 @@ class StoryReelProvider : MainAPI() {
             dbg("Auth: loginMobile -> ${resp.take(300)}")
         } catch (e: Exception) {
             dbg("Auth: loginMobile error: ${e.message}")
+        }
+
+        // Strategy 4: mergeTourist — alternative tourist endpoint
+        try {
+            val body = commonBodyParams().apply {
+                put("loginType", 7)
+            }.toString()
+            val resp = apiPost("$apiBase/hiUser/mergeTourist", body)
+            extractToken(resp)?.let {
+                bearerToken = it
+                dbg("Auth: GOT TOKEN from mergeTourist: ${it.take(30)}...")
+                return
+            }
+            dbg("Auth: mergeTourist -> ${resp.take(300)}")
+        } catch (e: Exception) {
+            dbg("Auth: mergeTourist error: ${e.message}")
         }
 
         // Strategy 5: Firebase anonymous sign-in
@@ -239,7 +253,7 @@ class StoryReelProvider : MainAPI() {
             val idToken = fbJson.optString("idToken")
 
             if (idToken.isNotBlank()) {
-                val body = JSONObject().apply {
+                val body = commonBodyParams().apply {
                     put("loginType", 7)
                     put("loginToken", idToken)
                 }.toString()

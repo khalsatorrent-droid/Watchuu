@@ -56,10 +56,19 @@ class StoryTvProvider : MainAPI() {
 
     private suspend fun apiGet(path: String): String {
         val url = if (path.startsWith("http")) path else "$mainUrl$path"
-        dbg("GET $url")
-        val resp = app.get(url, headers = headers()).text
-        dbg("GET $url -> ${resp.take(300)}")
-        return resp
+        var lastError: Throwable? = null
+        repeat(2) { attempt ->
+            try {
+                dbg("GET $url" + if (attempt > 0) " (retry)" else "")
+                val resp = app.get(url, headers = headers(), timeout = 30L).text
+                dbg("GET $url -> ${resp.take(300)}")
+                return resp
+            } catch (e: Throwable) {
+                lastError = e
+                dbg("GET $url failed: ${e.message}")
+            }
+        }
+        throw lastError ?: ErrorLoadingException("StoryTV: request failed")
     }
 
     // ---------------------------------------------------------------- catalogue

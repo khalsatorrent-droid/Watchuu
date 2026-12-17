@@ -659,13 +659,13 @@ class StoryReelProvider : MainAPI() {
             dbg("LoadLinks: playSlideV3 scene=$shortPlayId dreamId=$epId")
             var vu = fetchVideoUrl(shortPlayId, epId)
 
-            // Locked episode → empty videoUrl. Use the unlock bypass (ad-complete, no real
-            // ad) that the app exposes, then re-fetch the stream.
+            // Locked episode → empty videoUrl. The server unlocks only sequentially
+            // ("unlock the previous episode first"), so unlock every locked episode up
+            // to this one, in order, using the ad-complete bypass. Then re-fetch.
             if (vu.isBlank()) {
-                dbg("LoadLinks: videoUrl empty (locked) — unlocking via watchAdCompleteV4")
-                if (unlockEpisode(epId)) {
-                    vu = fetchVideoUrl(shortPlayId, epId)
-                }
+                dbg("LoadLinks: videoUrl empty (locked) — unlocking sequentially up to ep $episodeNum")
+                unlockUpTo(shortPlayId, episodeNum)
+                vu = fetchVideoUrl(shortPlayId, epId)
             }
 
             if (vu.isNotBlank()) {
@@ -715,10 +715,8 @@ class StoryReelProvider : MainAPI() {
     }
 
     /**
-     * Unlock a locked episode using the app's ad-unlock endpoint — the deliberate
-     * bypass (RedeemRemoteStore.singleUnlockEpisodeByAd → ad/watchAdCompleteV4).
-     * Reports an ad as watched (no real ad) so the server grants the unlock.
-     * businessId = episode drama id.
+     * Unlock a single episode via the ad-complete bypass (watchAdCompleteV4).
+     * businessId = episode drama id. Reports an ad as watched (no real ad).
      */
     private suspend fun unlockEpisode(epId: String): Boolean {
         return try {
@@ -729,11 +727,47 @@ class StoryReelProvider : MainAPI() {
             }.toString()
             val resp = apiPost("$apiBase/ad/watchAdCompleteV4", body)
             val ok = isOk(resp)
-            dbg("unlockEpisode($epId): ${if (ok) "OK" else "failed"} -> ${resp.take(160)}")
+            dbg("unlockEpisode($epId): ${if (ok) "OK" else "failed"} -> ${resp.take(140)}")
             ok
         } catch (e: Exception) {
             dbg("unlockEpisode error: ${e.message}")
             false
+        }
+    }
+
+    /**
+     * The server unlocks only in order ("unlock the previous episode first"), so to play
+     * episode N we unlock every still-locked episode from the first locked one up to N,
+     * in ascending episode order. Already-unlocked episodes (lock != 2) are skipped.
+     * Unlock state persists server-side for the account, so this is a one-time cost per show.
+     */
+    private suspend fun unlockUpTo(shortPlayId: String, targetEpisodeNum: Int) {
+        try {
+            val body = JSONObject().apply {
+                put("shortPlayId", shortPlayId)
+                put("pageNum", "1")
+                put("pageSize", "500")
+            }.toString()
+            val resp = apiPost("$apiBase/hiDrama/dramaListV5", body)
+            val list = JSONObject(resp).optJSONObject("data")?.optJSONArray("dramaListResponseList")
+                ?: return
+            // Build (episodeNum, id, locked) sorted ascending.
+            data class Ep(val num: Int, val id: String, val locked: Boolean)
+            val eps = (0 until list.length()).mapNotNull { i ->
+                list.optJSONObject(i)?.let { Ep(it.optInt("episodeNum"), it.optString("id"), it.optInt("lock", 1) == 2) }
+            }.sortedBy { it.num }
+
+            for (ep in eps) {
+                if (ep.num > targetEpisodeNum) break
+                if (!ep.locked) continue
+                val ok = unlockEpisode(ep.id)
+                if (!ok) {
+                    dbg("unlockUpTo: stopped at ep ${ep.num} (${ep.id})")
+                    break
+                }
+            }
+        } catch (e: Exception) {
+            dbg("unlockUpTo error: ${e.message}")
         }
     }
 

@@ -53,14 +53,16 @@ object StoryTvSettings {
         return bytes.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
     }
 
+    private val deviceIdLock = Any()
+
     /** Anonymous device id used by the Story TV API headers. Generated once and persisted. */
     val deviceId: String
-        get() {
-            val p = prefs ?: return randomDeviceId()
-            p.getString(KEY_DEVICE_ID, null)?.let { return it }
+        get() = synchronized(deviceIdLock) {
+            val p = prefs ?: return@synchronized randomDeviceId()
+            p.getString(KEY_DEVICE_ID, null)?.let { return@synchronized it }
             val id = randomDeviceId()
-            p.edit().putString(KEY_DEVICE_ID, id).apply()
-            return id
+            p.edit().putString(KEY_DEVICE_ID, id).commit()
+            id
         }
 
     /** Forget the current device id; a new one is generated on next use. */

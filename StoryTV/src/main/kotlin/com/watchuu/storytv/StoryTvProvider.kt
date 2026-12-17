@@ -101,15 +101,17 @@ class StoryTvProvider : MainAPI() {
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         val pageSize = 30
+        // CloudStream counts pages from 1, the Story TV API from 0.
+        val apiPage = (page - 1).coerceAtLeast(0)
         val shows = try {
-            val resp = apiGet("/feedservice/v1/shows/${request.data}?page=$page&size=$pageSize")
+            val resp = apiGet("/feedservice/v1/shows/${request.data}?page=$apiPage&size=$pageSize")
             val content = JSONObject(resp).optJSONObject("data")?.optJSONArray("content") ?: JSONArray()
             (0 until content.length()).mapNotNull { parseShowCard(content.optJSONObject(it)) }
         } catch (e: Throwable) {
             dbg("main page ${request.name} failed: ${e.message}")
             emptyList()
         }
-        dbg("main page ${request.name} page $page -> ${shows.size} shows")
+        dbg("main page ${request.name} page $page (api $apiPage) -> ${shows.size} shows")
         return newHomePageResponse(HomePageList(request.name, shows), shows.size >= pageSize)
     }
 

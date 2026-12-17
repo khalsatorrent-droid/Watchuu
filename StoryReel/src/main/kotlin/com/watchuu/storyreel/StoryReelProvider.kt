@@ -649,6 +649,16 @@ class StoryReelProvider : MainAPI() {
             linksFound += extractFromVideoUrl(videoUrlStr, showName, episodeNum, callback)
         }
 
+        // Check video URL cache first — these survive tourist resets since
+        // video URLs aren't account-locked.
+        if (linksFound == 0 && epId.isNotBlank()) {
+            val cached = StoryReelSettings.getCachedVideoUrl(epId)
+            if (cached != null) {
+                dbg("LoadLinks: using CACHED videoUrl for ep $episodeNum ($epId)")
+                linksFound += extractFromVideoUrl(cached, showName, episodeNum, callback)
+            }
+        }
+
         // Primary path: playSlideV3 returns the playable stream for an episode — even
         // locked ones (the loophole). Real @Field params (from PlayerRemoteStore):
         //   scene      = shortPlayId (as string)
@@ -661,11 +671,20 @@ class StoryReelProvider : MainAPI() {
 
             // Locked episode → empty videoUrl. The server unlocks only sequentially
             // ("unlock the previous episode first"), so unlock every locked episode up
-            // to this one, in order, using the ad-complete bypass. Then re-fetch.
+            // to this one, in order, using the gold/ad bypass. Then re-fetch.
             if (vu.isBlank()) {
                 dbg("LoadLinks: videoUrl empty (locked) — unlocking sequentially up to ep $episodeNum")
                 unlockUpTo(shortPlayId, episodeNum)
-                vu = fetchVideoUrl(shortPlayId, epId)
+
+                // After unlockUpTo, check cache first — the wide fetchVideoUrl window
+                // during unlock may have already cached this episode's URL
+                val cachedAfter = StoryReelSettings.getCachedVideoUrl(epId)
+                if (cachedAfter != null) {
+                    dbg("LoadLinks: found in cache after unlock chain")
+                    vu = cachedAfter
+                } else {
+                    vu = fetchVideoUrl(shortPlayId, epId)
+                }
             }
 
             if (vu.isNotBlank()) {
@@ -689,11 +708,14 @@ class StoryReelProvider : MainAPI() {
      */
     private suspend fun fetchVideoUrl(shortPlayId: String, epId: String): String {
         return try {
+            // Use a wider window to opportunistically cache nearby episodes' video URLs.
+            // This is key for the tourist-reset strategy: if we can fetch ep 20's URL
+            // while asking about ep 19, we don't need to unlock ep 20 at all.
             val body = JSONObject().apply {
                 put("scene", shortPlayId)
                 put("dreamId", epId)
                 put("previousEpisodes", "0")
-                put("nextEpisodes", "2")
+                put("nextEpisodes", "10")
                 put("videoType", "1")
             }.toString()
             val resp = apiPost("$apiBase/forYou/playSlideV3", body)
@@ -706,6 +728,16 @@ class StoryReelProvider : MainAPI() {
             data.optJSONArray("previousEpisodesReponse")?.let { arr ->
                 for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { candidates.add(it) }
             }
+
+            // Cache ALL video URLs from the response — they survive tourist resets
+            for (c in candidates) {
+                val cId = c.optString("id", "")
+                val cVu = c.optString("videoUrl", "")
+                if (cId.isNotBlank() && cVu.isNotBlank()) {
+                    StoryReelSettings.cacheVideoUrl(cId, cVu)
+                }
+            }
+
             val match = candidates.firstOrNull { it.optString("id") == epId } ?: candidates.firstOrNull()
             match?.optString("videoUrl", "") ?: ""
         } catch (e: Exception) {
@@ -1021,6 +1053,13 @@ class StoryReelProvider : MainAPI() {
      * episode N we unlock every episode up to N in ascending order. We skip episodes
      * already in our persisted unlocked-set (the API's lock field stays stale after
      * unlock), and skip genuinely-free episodes (lock != 2) without spending a call.
+     *
+     * KEY OPTIMIZATION: after a tourist reset, we DON'T re-unlock episodes whose video
+     * URLs we already cached from previous accounts. The video URL cache survives resets
+     * (video URLs aren't account-locked). We only need to unlock the FIRST episode we
+     * don't have a cached URL for, then continue sequentially from there. The server
+     * enforces sequential order per-account, but free episodes (status 20020) don't
+     * cost coins, so we walk through those quickly.
      */
     private suspend fun unlockUpTo(shortPlayId: String, targetEpisodeNum: Int) {
         try {
@@ -1037,13 +1076,22 @@ class StoryReelProvider : MainAPI() {
                 list.optJSONObject(i)?.let { Ep(it.optInt("episodeNum"), it.optString("id")) }
             }.sortedBy { it.num }
 
-            // Walk every episode up to the target in order. After a tourist reset
-            // (new identity), the unlock set is cleared and we restart from ep 1
-            // on the new account because the server enforces sequential unlock.
+            // Check if the TARGET episode already has a cached video URL.
+            // If so, we don't need to unlock anything — the URL works regardless of account.
+            val targetEp = eps.firstOrNull { it.num == targetEpisodeNum }
+            if (targetEp != null && StoryReelSettings.hasVideoUrl(targetEp.id)) {
+                dbg("unlockUpTo: target ep $targetEpisodeNum already has cached video URL!")
+                return
+            }
+
+            dbg("unlockUpTo: need to unlock up to ep $targetEpisodeNum")
+
             var i = 0
             while (i < eps.size) {
                 val ep = eps[i]
                 if (ep.num > targetEpisodeNum) break
+
+                // Skip if already unlocked on THIS account
                 if (StoryReelSettings.isUnlocked(ep.id)) { i++; continue }
 
                 if (!unlockEpisode(ep.id)) {
@@ -1058,6 +1106,16 @@ class StoryReelProvider : MainAPI() {
                     dbg("unlockUpTo: stopped at ep ${ep.num} (${ep.id})")
                     break
                 }
+
+                // After unlocking, immediately fetch and cache the video URL
+                // so if we tourist-reset later, this episode is covered.
+                if (!StoryReelSettings.hasVideoUrl(ep.id)) {
+                    val vu = fetchVideoUrl(shortPlayId, ep.id)
+                    if (vu.isNotBlank()) {
+                        dbg("unlockUpTo: cached video URL for ep ${ep.num}")
+                    }
+                }
+
                 i++
             }
         } catch (e: Exception) {

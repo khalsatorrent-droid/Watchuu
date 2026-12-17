@@ -74,7 +74,10 @@ object StoryReelSettings {
 
     /**
      * Tourist reset — mirrors the app's clearAndCreateTouristForTest():
-     * new deviceId (timestamp), new RC4 key, cleared auth and unlock set.
+     * new deviceId (timestamp), new RC4 key, cleared auth.
+     * The unlock set (unlocked_eps2) is cleared because it tracks per-account
+     * unlock state, BUT the video URL cache (video_url_cache) is KEPT because
+     * video URLs aren't account-locked — they work regardless of identity.
      * This creates a fresh identity so coin farming yields a full balance again.
      */
     @Synchronized
@@ -105,6 +108,38 @@ object StoryReelSettings {
         val cur = HashSet(prefs?.getStringSet("unlocked_eps2", emptySet()) ?: emptySet())
         cur.add(epId)
         prefs?.edit()?.putStringSet("unlocked_eps2", cur)?.apply()
+    }
+
+    // ---- Video URL cache ----
+    // Video URLs aren't account-locked — once fetched they work regardless of identity.
+    // This cache survives tourist resets so we don't re-unlock episodes we already have URLs for.
+    // Stored as a JSON object { "epId": "videoUrlJson", ... } in SharedPreferences.
+
+    @Synchronized
+    fun getCachedVideoUrl(epId: String): String? {
+        val json = prefs?.getString("video_url_cache", null) ?: return null
+        return try {
+            val obj = org.json.JSONObject(json)
+            obj.optString(epId, "").takeIf { it.isNotBlank() }
+        } catch (e: Exception) { null }
+    }
+
+    @Synchronized
+    fun cacheVideoUrl(epId: String, videoUrl: String) {
+        if (videoUrl.isBlank()) return
+        val json = prefs?.getString("video_url_cache", null) ?: "{}"
+        val obj = try { org.json.JSONObject(json) } catch (e: Exception) { org.json.JSONObject() }
+        obj.put(epId, videoUrl)
+        prefs?.edit()?.putString("video_url_cache", obj.toString())?.apply()
+    }
+
+    @Synchronized
+    fun hasVideoUrl(epId: String): Boolean {
+        val json = prefs?.getString("video_url_cache", null) ?: return false
+        return try {
+            val obj = org.json.JSONObject(json)
+            obj.optString(epId, "").isNotBlank()
+        } catch (e: Exception) { false }
     }
 
     fun appendLog(msg: String) {

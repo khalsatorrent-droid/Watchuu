@@ -401,49 +401,26 @@ class StoryReelProvider : MainAPI() {
         val results = mutableListOf<SearchResponse>()
 
         try {
-            // searchPageV2 — real @Field params: pageNum, pageSize, searchText (string values).
-            val searchBody = JSONObject().apply {
+            // searchPage (v1) — the reliable one. Its "data" is a DIRECT JSON ARRAY of shows.
+            // (searchPageV2 requires equitySubTypes/conditionCodes we don't have.)
+            val v1Body = JSONObject().apply {
                 put("pageNum", "1")
                 put("pageSize", "50")
                 put("searchText", query)
             }.toString()
-
-            val resp = apiPost("$apiBase/search/searchPageV2", searchBody)
-            val json = try { JSONObject(resp) } catch (e: Exception) { JSONObject() }
-            dbg("Search: searchPageV2 response status=${json.optInt("status", -1)}")
-
-            val data = json.optJSONObject("data")
-            val shortPlays = data?.optJSONArray("shortPlays")
-                ?: data?.optJSONArray("list")
-                ?: data?.optJSONArray("shortPlayList")
-            if (shortPlays != null) {
-                for (i in 0 until shortPlays.length()) {
-                    val show = shortPlays.optJSONObject(i) ?: continue
+            val v1Resp = apiPost("$apiBase/search/searchPage", v1Body)
+            val v1Json = try { JSONObject(v1Resp) } catch (e: Exception) { JSONObject() }
+            // data can be a direct array, or an object wrapping the list.
+            val v1Arr = v1Json.optJSONArray("data")
+                ?: v1Json.optJSONObject("data")?.optJSONArray("shortPlays")
+                ?: v1Json.optJSONObject("data")?.optJSONArray("list")
+            if (v1Arr != null) {
+                for (i in 0 until v1Arr.length()) {
+                    val show = v1Arr.optJSONObject(i) ?: continue
                     parseShow(show)?.let { results.add(it) }
                 }
             }
-
-            // Also try searchPage (v1) if v2 didn't return results
-            if (results.isEmpty()) {
-                dbg("Search: v2 empty, trying v1")
-                val v1Body = JSONObject().apply {
-                    put("pageNum", "1")
-                    put("pageSize", "50")
-                    put("searchText", query)
-                }.toString()
-
-                val v1Resp = apiPost("$apiBase/search/searchPage", v1Body)
-                val v1Json = try { JSONObject(v1Resp) } catch (e: Exception) { JSONObject() }
-                val v1Data = v1Json.optJSONObject("data")
-                val v1List = v1Data?.optJSONArray("shortPlays")
-                    ?: v1Data?.optJSONArray("list")
-                if (v1List != null) {
-                    for (i in 0 until v1List.length()) {
-                        val show = v1List.optJSONObject(i) ?: continue
-                        parseShow(show)?.let { results.add(it) }
-                    }
-                }
-            }
+            dbg("Search: searchPage returned ${results.size} results")
         } catch (e: Exception) {
             dbg("Search: error: ${e.message}")
         }
@@ -679,39 +656,22 @@ class StoryReelProvider : MainAPI() {
         //   previousEpisodes / nextEpisodes = window sizes
         //   videoType  = 1 (normal)
         if (linksFound == 0 && epId.isNotBlank()) {
-            try {
-                dbg("LoadLinks: playSlideV3 scene=$shortPlayId dreamId=$epId")
-                val body = JSONObject().apply {
-                    put("scene", shortPlayId)
-                    put("dreamId", epId)          // episode drama id
-                    put("previousEpisodes", "0")
-                    put("nextEpisodes", "2")
-                    put("videoType", "1")
-                }.toString()
-                val resp = apiPost("$apiBase/forYou/playSlideV3", body)
-                val data = try { JSONObject(resp).optJSONObject("data") } catch (e: Exception) { null }
+            dbg("LoadLinks: playSlideV3 scene=$shortPlayId dreamId=$epId")
+            var vu = fetchVideoUrl(shortPlayId, epId)
 
-                // currentEpisodesReponse holds the requested episode; also scan the
-                // next-episodes window in case the id maps to a neighbour.
-                val candidates = mutableListOf<JSONObject>()
-                data?.optJSONObject("currentEpisodesReponse")?.let { candidates.add(it) }
-                data?.optJSONArray("nextEpisodesReponse")?.let { arr ->
-                    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { candidates.add(it) }
+            // Locked episode → empty videoUrl. Use the unlock bypass (ad-complete, no real
+            // ad) that the app exposes, then re-fetch the stream.
+            if (vu.isBlank()) {
+                dbg("LoadLinks: videoUrl empty (locked) — unlocking via watchAdCompleteV4")
+                if (unlockEpisode(epId)) {
+                    vu = fetchVideoUrl(shortPlayId, epId)
                 }
-                data?.optJSONArray("previousEpisodesReponse")?.let { arr ->
-                    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { candidates.add(it) }
-                }
+            }
 
-                // Prefer the episode whose id matches; else take the current one.
-                val match = candidates.firstOrNull { it.optString("id") == epId }
-                    ?: candidates.firstOrNull()
-                val vu = match?.optString("videoUrl", "") ?: ""
-                dbg("LoadLinks: playSlideV3 candidates=${candidates.size} videoUrl=${vu.take(80)}")
-                if (vu.isNotBlank()) {
-                    linksFound += extractFromVideoUrl(vu, showName, episodeNum, callback)
-                }
-            } catch (e: Exception) {
-                dbg("LoadLinks: playSlideV3 failed: ${e.message}")
+            if (vu.isNotBlank()) {
+                linksFound += extractFromVideoUrl(vu, showName, episodeNum, callback)
+            } else {
+                dbg("LoadLinks: still no videoUrl after unlock attempt")
             }
         }
 
@@ -722,6 +682,60 @@ class StoryReelProvider : MainAPI() {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * Fetch an episode's stream via playSlideV3 and return its videoUrl JSON (or "").
+     * scene = shortPlayId, dreamId = episode drama id.
+     */
+    private suspend fun fetchVideoUrl(shortPlayId: String, epId: String): String {
+        return try {
+            val body = JSONObject().apply {
+                put("scene", shortPlayId)
+                put("dreamId", epId)
+                put("previousEpisodes", "0")
+                put("nextEpisodes", "2")
+                put("videoType", "1")
+            }.toString()
+            val resp = apiPost("$apiBase/forYou/playSlideV3", body)
+            val data = JSONObject(resp).optJSONObject("data") ?: return ""
+            val candidates = mutableListOf<JSONObject>()
+            data.optJSONObject("currentEpisodesReponse")?.let { candidates.add(it) }
+            data.optJSONArray("nextEpisodesReponse")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { candidates.add(it) }
+            }
+            data.optJSONArray("previousEpisodesReponse")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { candidates.add(it) }
+            }
+            val match = candidates.firstOrNull { it.optString("id") == epId } ?: candidates.firstOrNull()
+            match?.optString("videoUrl", "") ?: ""
+        } catch (e: Exception) {
+            dbg("fetchVideoUrl error: ${e.message}")
+            ""
+        }
+    }
+
+    /**
+     * Unlock a locked episode using the app's ad-unlock endpoint — the deliberate
+     * bypass (RedeemRemoteStore.singleUnlockEpisodeByAd → ad/watchAdCompleteV4).
+     * Reports an ad as watched (no real ad) so the server grants the unlock.
+     * businessId = episode drama id.
+     */
+    private suspend fun unlockEpisode(epId: String): Boolean {
+        return try {
+            val body = JSONObject().apply {
+                put("businessId", epId)
+                put("autoUnlock", "true")
+                put("needNext", "false")
+            }.toString()
+            val resp = apiPost("$apiBase/ad/watchAdCompleteV4", body)
+            val ok = isOk(resp)
+            dbg("unlockEpisode($epId): ${if (ok) "OK" else "failed"} -> ${resp.take(160)}")
+            ok
+        } catch (e: Exception) {
+            dbg("unlockEpisode error: ${e.message}")
+            false
+        }
+    }
 
     /**
      * Parse videoUrl JSON string containing HLS m3u8 URLs.

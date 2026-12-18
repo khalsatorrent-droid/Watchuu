@@ -312,12 +312,12 @@ class HotPlotProvider : MainAPI() {
             if (!e.optBoolean("has_media", true)) continue
             val id = e.optString("id").trim().ifBlank { continue }
             val no = e.optInt("episode_no", i + 1)
-            episodes.add(newEpisode(id, fix = false) {
-                this.name = e.optString("title").trim().ifBlank { "Episode $no" }
-                this.episode = no
-                this.posterUrl = e.optString("thumbnail_url").ifBlank { null }
-                this.runTime = (e.optLong("duration_ms", 0L) / 1000L).toInt().takeIf { it > 0 }
-            })
+            val ep = newEpisode(id, fix = false)
+            ep.name = e.optString("title").trim().ifBlank { "Episode $no" }
+            ep.episode = no
+            ep.posterUrl = e.optString("thumbnail_url").ifBlank { null }
+            ep.runTime = (e.optLong("duration_ms", 0L) / 1000L).toInt().takeIf { it > 0 }
+            episodes.add(ep)
         }
         dbg("show '$title' episodes=${episodes.size}")
 

@@ -48,7 +48,6 @@ class MyDramaProvider : MainAPI() {
         const val SITE = "https://my-drama.com"
         private const val BROWSER_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        private const val MAX_PAGES = 25
     }
 
     override var mainUrl = SITE
@@ -150,6 +149,40 @@ class MyDramaProvider : MainAPI() {
         return null
     }
 
+    private fun allJsonValues(raw: String, key: String): List<String> {
+        val marker = "\"$key\":"
+        val out = ArrayList<String>()
+        var idx = raw.indexOf(marker)
+        while (idx >= 0) {
+            balancedAt(raw, idx + marker.length)?.let { out.add(it) }
+            idx = raw.indexOf(marker, idx + marker.length)
+        }
+        return out
+    }
+
+    private fun bestSeriesData(rsc: String): JSONObject? {
+        for (v in allJsonValues(rsc, "seriesData")) {
+            try {
+                val o = JSONObject(v)
+                if (o.has("name")) return o
+            } catch (_: Throwable) {
+            }
+        }
+        return null
+    }
+
+    private fun bestVideos(rsc: String): JSONArray {
+        var best = JSONArray()
+        for (v in allJsonValues(rsc, "videos")) {
+            try {
+                val a = JSONArray(v)
+                if (a.length() > best.length()) best = a
+            } catch (_: Throwable) {
+            }
+        }
+        return best
+    }
+
     private fun seriesItems(rsc: String): List<SearchResponse> {
         val out = LinkedHashMap<String, SearchResponse>()
         val marker = "\"seriesItem\":"
@@ -192,13 +225,15 @@ class MyDramaProvider : MainAPI() {
         var items = emptyList<SearchResponse>()
         var hasNext = false
         try {
-            val path = when (kind) {
-                "genre" -> "/genres/$slug?page=$page"
-                "collection" -> "/collections/$slug?page=$page"
-                else -> "/all-series?page=$page"
+            if (kind == "all") {
+                val all = sitemapSeries()
+                val from = (page - 1) * 20
+                items = all.drop(from).take(20)
+                hasNext = from + 20 < all.size
+            } else {
+                val path = if (kind == "genre") "/genres/$slug" else "/collections/$slug"
+                items = seriesItems(rscText(getHtml(path)))
             }
-            items = seriesItems(rscText(getHtml(path)))
-            hasNext = items.isNotEmpty() && page < MAX_PAGES
         } catch (e: Throwable) {
             dbg("main page ${request.name} page $page failed: ${e.message}")
         }
@@ -211,22 +246,34 @@ class MyDramaProvider : MainAPI() {
         if (q.isBlank()) return emptyList()
         val out = ArrayList<SearchResponse>()
         try {
-            val xml = getHtml("/sitemap-series.xml")
-            for (m in Regex("<loc>([^<]+)</loc>").findAll(xml)) {
-                val url = m.groupValues[1].trim()
-                if (!url.contains("/series/")) continue
-                val slug = url.substringAfter("/series/").trim('/')
-                val title = titleFromSlug(slug)
-                if (!title.lowercase().contains(q) && !slug.lowercase().contains(q)) continue
-                out.add(
-                    newTvSeriesSearchResponse(title, url, TvType.TvSeries)
-                )
+            for (item in sitemapSeries()) {
+                if (!item.name.lowercase().contains(q) && !item.url.lowercase().contains(q)) continue
+                out.add(item)
                 if (out.size >= 80) break
             }
         } catch (e: Throwable) {
             dbg("search '$q' failed: ${e.message}")
         }
         dbg("search '$q' -> ${out.size}")
+        return out
+    }
+
+    @Volatile
+    private var sitemapCache: List<SearchResponse>? = null
+
+    private suspend fun sitemapSeries(): List<SearchResponse> {
+        sitemapCache?.let { return it }
+        val xml = getHtml("/sitemap-series.xml")
+        val out = ArrayList<SearchResponse>()
+        val seen = HashSet<String>()
+        for (m in Regex("<loc>([^<]+)</loc>").findAll(xml)) {
+            val url = m.groupValues[1].trim()
+            if (!url.contains("/series/") || !seen.add(url)) continue
+            val slug = url.substringAfter("/series/").trim('/')
+            out.add(newTvSeriesSearchResponse(titleFromSlug(slug), url, TvType.TvSeries))
+        }
+        sitemapCache = out
+        dbg("sitemap -> ${out.size} series")
         return out
     }
 
@@ -241,8 +288,22 @@ class MyDramaProvider : MainAPI() {
     // ---------------------------------------------------------------- details
 
     override suspend fun load(url: String): LoadResponse? {
-        if (url.contains("/video/")) return loadVideo(url)
-        return loadSeries(url)
+        return try {
+            if (url.contains("/video/")) loadVideo(url) else loadSeries(url)
+        } catch (e: Throwable) {
+            dbg("load $url failed: ${e.message}")
+            null
+        }
+    }
+
+    private val rscCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private suspend fun seriesRsc(url: String): String {
+        rscCache[url]?.let { return it }
+        val rsc = rscText(getHtml(url))
+        if (rscCache.size > 24) rscCache.clear()
+        rscCache[url] = rsc
+        return rsc
     }
 
     private fun tagsOf(series: JSONObject): List<String> {
@@ -267,10 +328,11 @@ class MyDramaProvider : MainAPI() {
 
     private suspend fun loadSeries(url: String): LoadResponse? {
         dbg("load series $url")
-        val html = getHtml(url)
-        val rsc = rscText(html)
-        val seriesJson = extractJson(rsc, "seriesData") ?: return null
-        val series = JSONObject(seriesJson)
+        val rsc = seriesRsc(url)
+        val series = bestSeriesData(rsc) ?: run {
+            dbg("no seriesData in $url")
+            return null
+        }
         val title = series.optString("name").trim().ifBlank { return null }
         val poster = series.optString("coverUrl").ifBlank { null }
         val plot = series.optString("description").ifBlank { null }
@@ -280,27 +342,25 @@ class MyDramaProvider : MainAPI() {
         val actors = actorsOf(series)
 
         val episodes = ArrayList<Episode>()
-        val videosJson = extractJson(rsc, "videos")
-        if (videosJson != null) {
-            val videos = JSONArray(videosJson)
-            for (i in 0 until videos.length()) {
-                val v = videos.optJSONObject(i) ?: continue
-                val videoUrl = v.optString("videoUrl").trim()
-                if (videoUrl.isBlank()) continue
-                val subs = v.optJSONObject("subs") ?: JSONObject()
-                val payload = JSONObject()
-                    .put("u", videoUrl)
-                    .put("t", v.optString("title"))
-                    .put("s", subs)
-                val pos = v.optInt("position", i + 1)
-                val ep = newEpisode(payload.toString(), fix = false)
-                ep.name = v.optString("title").ifBlank { "Episode $pos" }
-                ep.episode = pos
-                ep.season = 1
-                ep.posterUrl = v.optString("posterUrl").ifBlank { poster }
-                ep.runTime = v.optDouble("duration", 0.0).toInt().takeIf { it > 0 }
-                episodes.add(ep)
-            }
+        val videos = bestVideos(rsc)
+        dbg("videos=${videos.length()}")
+        for (i in 0 until videos.length()) {
+            val v = videos.optJSONObject(i) ?: continue
+            val videoUrl = v.optString("videoUrl").trim()
+            if (videoUrl.isBlank()) continue
+            val subs = v.optJSONObject("subs") ?: JSONObject()
+            val payload = JSONObject()
+                .put("u", videoUrl)
+                .put("t", v.optString("title"))
+                .put("s", subs)
+            val pos = v.optInt("position", i + 1)
+            val ep = newEpisode(payload.toString(), fix = false)
+            ep.name = v.optString("title").ifBlank { "Episode $pos" }
+            ep.episode = pos
+            ep.season = 1
+            ep.posterUrl = v.optString("posterUrl").ifBlank { poster }
+            ep.runTime = v.optDouble("duration", 0.0).toInt().takeIf { it > 0 }
+            episodes.add(ep)
         }
         dbg("series '$title' episodes=${episodes.size}")
 

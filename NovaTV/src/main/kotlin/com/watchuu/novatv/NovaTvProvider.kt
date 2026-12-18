@@ -294,6 +294,13 @@ class NovaTvProvider : MainAPI() {
         Src("Voxzer", "https://player.voxzer.org/view/{id}", null),
         Src("Fembed", "https://fembed-hd.com/v/{id}", null),
         Src("Embedsito", "https://embedsito.com/v/{id}", null),
+        Src("Wishembed", "https://wishembed.pro/embed/movie/{id}", "https://wishembed.pro/embed/tv/{id}/{s}/{e}"),
+        Src("XPass", "https://play.xpass.top/e/movie/{id}", "https://play.xpass.top/e/tv/{id}/{s}/{e}"),
+        Src("Nontongo v2", "https://v2.nontongo.win/embed/movie/{id}", "https://v2.nontongo.win/embed/tv/{id}/{s}/{e}"),
+        Src("VidSrc.me v2", "https://v2.vidsrc.me/embed/movie?tmdb={id}", "https://v2.vidsrc.me/embed/tv?tmdb={id}&season={s}&episode={e}"),
+        Src("Vidzee", "https://player.vidzee.wtf/embed/movie/{id}", "https://player.vidzee.wtf/embed/tv/{id}/{s}/{e}"),
+        Src("VidSrc.nl", "https://player.vidsrc.nl/embed/movie/{id}", "https://player.vidsrc.nl/embed/tv/{id}/{s}/{e}"),
+        Src("Zplayer", "https://v2.zplayer.live/embed/movie/{id}", "https://v2.zplayer.live/embed/tv/{id}/{s}/{e}"),
     )
 
     private data class Meta(

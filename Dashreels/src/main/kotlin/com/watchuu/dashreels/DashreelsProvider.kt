@@ -691,8 +691,7 @@ class DashreelsProvider : MainAPI() {
             reel.optString("id").ifBlank { return }
         }
         val seq = reel.optInt("reelSequence", index + 1)
-        val locked = reel.optBoolean("locked", false) ||
-            (reel.optJSONObject("lockData")?.optBoolean("locked", false) == true)
+        val locked = reel.optBoolean("locked", false)
         val thumb = reel.optString("thumbnail").ifBlank {
             reel.optString("thumbnailUrl").ifBlank { fallbackPoster }
         }

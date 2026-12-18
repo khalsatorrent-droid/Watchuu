@@ -352,7 +352,7 @@ class Movies07PrimeProvider : MainAPI() {
         var emitted = 0
         val seen = HashSet<String>()
 
-        fun play(u: String, u480: String, u720: String, u1080: String, label: String) {
+        suspend fun play(u: String, u480: String, u720: String, u1080: String, label: String) {
             for ((url, tag) in listOf(u to label, u480 to "480p", u720 to "720p", u1080 to "1080p")) {
                 if (url.isBlank() || !seen.add(url)) continue
                 emit(url, tag, callback)

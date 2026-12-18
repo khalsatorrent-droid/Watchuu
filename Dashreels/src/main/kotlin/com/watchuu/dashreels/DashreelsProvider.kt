@@ -435,6 +435,63 @@ class DashreelsProvider : MainAPI() {
 
     // ---------------------------------------------------------------- show details
 
+    private val showMetaCache = HashMap<String, JSONObject>()
+
+    /** Show-level metadata (name, description, poster, genres...) from the explore catalogue. */
+    private suspend fun showMeta(showId: String): JSONObject? {
+        showMetaCache[showId]?.let { return it }
+        if (showMetaCache.isEmpty()) {
+            try {
+                val arr = JSONArray(apiGet("/reels/api/v2/shows/explore"))
+                for (i in 0 until arr.length()) {
+                    val s = arr.optJSONObject(i) ?: continue
+                    val id = s.optString("id").ifBlank { s.optString("showId") }
+                    if (id.isNotBlank()) showMetaCache[id] = s
+                }
+                dbg("show metadata cache: ${showMetaCache.size}")
+            } catch (e: Throwable) {
+                dbg("show metadata fetch failed: ${e.message}")
+            }
+        }
+        return showMetaCache[showId]
+    }
+
+    private fun posterOf(show: JSONObject?): String? {
+        if (show == null) return null
+        show.optString("thumbnailUrl").ifBlank { null }?.let { return it }
+        val md = show.optJSONArray("metadata") ?: return null
+        var fallback: String? = null
+        for (i in 0 until md.length()) {
+            val m = md.optJSONObject(i) ?: continue
+            val v = m.optString("value").ifBlank { null } ?: continue
+            when (m.optString("type")) {
+                "THUMBNAIL_4X5" -> return v
+                "THUMBNAIL_5X8" -> fallback = v
+            }
+        }
+        return fallback
+    }
+
+    private fun tagsOf(show: JSONObject?): List<String> {
+        if (show == null) return emptyList()
+        val out = ArrayList<String>()
+        for (k in listOf("genres", "tropes", "tags")) {
+            val arr = show.optJSONArray(k) ?: continue
+            for (i in 0 until arr.length()) {
+                arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let(out::add)
+            }
+        }
+        return out.distinct()
+    }
+
+    private fun yearOf(show: JSONObject?): Int? {
+        val ms = show?.optLong("releasedAt", 0L) ?: 0L
+        if (ms <= 0) return null
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = ms
+        return cal.get(java.util.Calendar.YEAR)
+    }
+
     override suspend fun load(url: String): LoadResponse {
         ensureAuth()
         val showId = url.substringAfterLast("/show/").substringBefore("/").substringBefore("?")
@@ -465,17 +522,23 @@ class DashreelsProvider : MainAPI() {
             ?: json.optJSONObject("data")
             ?: json
 
+        val meta = showMeta(showId)
         val title = showData.optString("name").ifBlank {
             showData.optString("title").ifBlank {
-                showData.optString("showName").ifBlank { "Dashreels Show" }
+                showData.optString("showName").ifBlank {
+                    meta?.optString("name").orEmpty().ifBlank { "Dashreels Show" }
+                }
             }
         }
         val plot = showData.optString("description").ifBlank {
-            showData.optString("synopsis").ifBlank { null }
+            showData.optString("synopsis").ifBlank {
+                meta?.optString("description").orEmpty().ifBlank { null }
+            }
         }
 
         // Find poster from multiple sources
         var poster = showData.optString("thumbnailUrl").ifBlank { null }
+        if (poster.isNullOrBlank()) poster = posterOf(meta)
         if (poster.isNullOrBlank()) poster = showData.optString("thumbnail").ifBlank { null }
         if (poster.isNullOrBlank()) {
             val metadata = showData.optJSONArray("metadata")
@@ -543,11 +606,13 @@ class DashreelsProvider : MainAPI() {
                 }
             }
         }
+        tagsOf(meta).forEach { if (it !in tags) tags.add(it) }
 
         return newTvSeriesLoadResponse(title, url, TvType.AsianDrama, episodes) {
             this.posterUrl = poster
             this.plot = plot
             this.tags = tags.ifEmpty { null }
+            this.year = yearOf(meta)
         }
     }
 
@@ -600,12 +665,22 @@ class DashreelsProvider : MainAPI() {
     }
 
     private suspend fun buildLoadResponseFromReelArray(arr: JSONArray, showId: String, url: String): LoadResponse {
+        val meta = showMeta(showId)
+        val poster = posterOf(meta)
         val episodes = mutableListOf<Episode>()
         for (i in 0 until arr.length()) {
             val reel = arr.optJSONObject(i) ?: continue
-            addEpisodeFromReel(reel, showId, null, i, episodes)
+            addEpisodeFromReel(reel, showId, poster, i, episodes)
         }
-        return newTvSeriesLoadResponse("Dashreels Show", url, TvType.AsianDrama, episodes)
+        return newTvSeriesLoadResponse(
+            meta?.optString("name").orEmpty().ifBlank { "Dashreels Show" },
+            url, TvType.AsianDrama, episodes
+        ) {
+            this.posterUrl = poster
+            this.plot = meta?.optString("description").orEmpty().ifBlank { null }
+            this.tags = tagsOf(meta).ifEmpty { null }
+            this.year = yearOf(meta)
+        }
     }
 
     private fun addEpisodeFromReel(
@@ -616,7 +691,8 @@ class DashreelsProvider : MainAPI() {
             reel.optString("id").ifBlank { return }
         }
         val seq = reel.optInt("reelSequence", index + 1)
-        val locked = reel.optBoolean("locked", false)
+        val locked = reel.optBoolean("locked", false) ||
+            (reel.optJSONObject("lockData")?.optBoolean("locked", false) == true)
         val thumb = reel.optString("thumbnail").ifBlank {
             reel.optString("thumbnailUrl").ifBlank { fallbackPoster }
         }

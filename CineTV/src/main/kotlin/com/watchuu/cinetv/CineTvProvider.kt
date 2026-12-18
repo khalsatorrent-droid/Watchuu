@@ -379,7 +379,7 @@ class CineTvProvider : MainAPI() {
     private fun tagsOf(info: JSONObject): List<String> {
         val out = LinkedHashSet<String>()
         jstr(info, "vod_tag")
-            .split("/", ",", "，", "|")
+            .split("/", ",", "ï¼Œ", "|")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .forEach { out.add(it) }
@@ -646,7 +646,7 @@ class CineTvProvider : MainAPI() {
         }
     }
 
-    private fun emitVideo(linkName: String, url: String, callback: (ExtractorLink) -> Unit) {
+    private suspend fun emitVideo(linkName: String, url: String, callback: (ExtractorLink) -> Unit) {
         val hls = url.contains(".m3u8", ignoreCase = true)
         val referer = "$host/"
         callback.invoke(
@@ -731,7 +731,7 @@ class CineTvProvider : MainAPI() {
                 if (type <= 0 || type == defaultAudio) continue
                 val trackName = jstr(o, "type_name").ifBlank { "Audio $type" }
                 try {
-                    addTrack(type, "$name · $trackName")
+                    addTrack(type, "$name Â· $trackName")
                 } catch (e: Throwable) {
                     dbg("audio track $type ($trackName) failed: ${e.message}")
                 }

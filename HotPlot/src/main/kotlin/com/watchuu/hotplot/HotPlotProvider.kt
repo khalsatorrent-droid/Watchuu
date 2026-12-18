@@ -312,7 +312,7 @@ class HotPlotProvider : MainAPI() {
             if (!e.optBoolean("has_media", true)) continue
             val id = e.optString("id").trim().ifBlank { continue }
             val no = e.optInt("episode_no", i + 1)
-            episodes.add(newEpisode(id) {
+            episodes.add(newEpisode(id, fix = false) {
                 this.name = e.optString("title").trim().ifBlank { "Episode $no" }
                 this.episode = no
                 this.posterUrl = e.optString("thumbnail_url").ifBlank { null }
@@ -413,7 +413,7 @@ class HotPlotProvider : MainAPI() {
             o.optString("id").ifBlank { o.optString("episode_id") }
         } catch (_: Throwable) {
             data
-        }.substringBefore("|").trim()
+        }.substringBefore("|").trim().substringAfterLast("/")
         if (episodeId.isBlank()) return false
         dbg("loadLinks episode=$episodeId")
 

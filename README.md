@@ -8,7 +8,7 @@
 [![Cloudstream](https://img.shields.io/badge/Cloudstream-repository-blueviolet)](https://github.com/recloudstream/cloudstream)
 [![Language](https://img.shields.io/badge/Kotlin-2.4-7F52FF)](https://kotlinlang.org)
 
-**60 extensions** · movies, TV, anime, short drama, music and more
+**59 extensions** · movies, TV, anime, short drama, music and more
 
 </div>
 
@@ -31,7 +31,7 @@ its version makes Cloudstream offer the update.
 
 ## 🧩 What is inside
 
-The repository carries **60 modules**. Each one appears in Cloudstream under its own name with its own
+The repository carries **59 modules**. Each one appears in Cloudstream under its own name with its own
 settings; this page deliberately does not list them.
 
 | Type tag | Modules |
@@ -41,10 +41,10 @@ settings; this page deliberately does not list them.
 | Anime, including anime movies | 11 |
 | Asian and short drama | 6 |
 | Music, lossless | 5 |
-| Adult | 30 |
+| Adult | 29 |
 | Live and other catalogue types | 6 |
 
-A module can carry more than one tag, so these do not add up to 60.
+A module can carry more than one tag, so these do not add up to 59.
 
 Most modules are English; a handful are Hindi. Every module is installable on its own — take the ones
 you want and ignore the rest.

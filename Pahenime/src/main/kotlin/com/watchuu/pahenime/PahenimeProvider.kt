@@ -1,0 +1,247 @@
+package com.watchuu.pahenime
+
+import android.util.Log
+import com.lagradost.cloudstream3.ErrorLoadingException
+import com.lagradost.cloudstream3.HomePageResponse
+import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.MainPageRequest
+import com.lagradost.cloudstream3.Score
+import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.mainPageOf
+import com.lagradost.cloudstream3.newEpisode
+import com.lagradost.cloudstream3.newHomePageResponse
+import com.lagradost.cloudstream3.newTvSeriesLoadResponse
+import com.lagradost.cloudstream3.newTvSeriesSearchResponse
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.lagradost.cloudstream3.utils.Qualities
+import com.lagradost.cloudstream3.utils.newExtractorLink
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import org.jsoup.Jsoup
+
+/**
+ * Pahenime (pahenime.com) - anime streaming.
+ *
+ * API:
+ *   GET  /api/anime?page=N[&sort=]        -> {data:[...], pagination}
+ *   POST /api/catalog/find {q}           -> search results
+ *   GET  /api/anime/{uuid}               -> {series, episodes, related}
+ *   GET  /api/episode/{episodeId}        -> episode + playlist
+ *   GET  /stream/metadata/{episodeId}    -> servers, resolutions, audio tracks
+ *   POST /stream/start/{episodeId}       -> {streamUrl} (image-wrapped HLS)
+ *
+ * The stream is HLS disguised as images (PNG playlists, JPEG segments); the
+ * PahenimeProxy localhost server strips the image headers before handing it to
+ * ExoPlayer, so every episode and quality can be played.
+ */
+class PahenimeProvider : MainAPI() {
+    companion object {
+        private const val TAG = "Pahenime"
+        const val SITE = "https://pahenime.com"
+        const val UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    }
+
+    override var mainUrl = SITE
+    override var name = "Pahenime"
+    override var lang = "en"
+    override val hasMainPage = true
+    override val hasQuickSearch = false
+    override val supportedTypes = setOf(TvType.Anime, TvType.AnimeMovie)
+
+    override val mainPage = mainPageOf(
+        "anime|" to "Latest Episodes",
+        "anime|popular" to "Popular",
+    )
+
+    private val jsonMedia = "application/json".toMediaType()
+
+    private fun dbg(msg: String) {
+        if (PahenimeSettings.debugLog) {
+            Log.d(TAG, msg)
+            PahenimeSettings.appendLog(msg)
+        }
+    }
+
+    // ---------------------------------------------------------------- http
+
+    private fun headers(): Map<String, String> = mapOf(
+        "User-Agent" to UA,
+        "Accept" to "application/json, text/plain, */*",
+        "Accept-Language" to "en-US,en;q=0.9",
+        "Referer" to "$SITE/",
+        "Origin" to SITE,
+        "X-Requested-With" to "XMLHttpRequest",
+        "Sec-Fetch-Site" to "same-origin",
+        "Sec-Fetch-Mode" to "cors",
+        "Sec-Fetch-Dest" to "empty",
+    )
+
+    private suspend fun apiGet(path: String): String {
+        val res = app.get("$SITE$path", headers = headers(), timeout = 60L)
+        if (res.code !in 200..299) throw ErrorLoadingException("Pahenime ${res.code}: $path")
+        return res.text
+    }
+
+    // ---------------------------------------------------------------- parsing
+
+    private fun animeSearch(o: JSONObject): SearchResponse? {
+        val id = o.optString("id").ifBlank { o.optString("uuid") }.ifBlank { return null }
+        val title = o.optString("english_title").ifBlank { o.optString("name") }.trim().ifBlank { return null }
+        val poster = o.optString("cover_image").ifBlank { null }
+        return newTvSeriesSearchResponse(title, "$SITE/anime?id=$id", TvType.Anime) {
+            this.posterUrl = poster
+            this.year = o.optInt("season_year", 0).takeIf { it > 0 }
+        }
+    }
+
+    private fun items(arr: JSONArray?): List<SearchResponse> {
+        if (arr == null) return emptyList()
+        val out = LinkedHashMap<String, SearchResponse>()
+        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { animeSearch(it)?.let { e -> out[e.url] = e } }
+        return out.values.toList()
+    }
+
+    // ---------------------------------------------------------------- catalogue
+
+    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        val sort = request.data.substringAfter("|", "")
+        var list = emptyList<SearchResponse>()
+        var hasNext = false
+        try {
+            val j = JSONObject(
+                apiGet("/api/anime?page=$page" + if (sort.isNotBlank()) "&sort=$sort" else "")
+            )
+            list = items(j.optJSONArray("data"))
+            val totalPages = j.optJSONObject("pagination")?.optInt("total_pages", 0) ?: 0
+            hasNext = page < totalPages
+        } catch (e: Throwable) {
+            dbg("main page ${request.name} page $page failed: ${e.message}")
+        }
+        dbg("main page ${request.name} page $page -> ${list.size} (hasNext=$hasNext)")
+        return newHomePageResponse(request.name, list, hasNext)
+    }
+
+    override suspend fun search(query: String): List<SearchResponse> {
+        val q = query.trim()
+        if (q.isBlank()) return emptyList()
+        return try {
+            val res = app.post(
+                "$SITE/api/catalog/find",
+                headers = headers() + ("Content-Type" to "application/json"),
+                requestBody = JSONObject().put("q", q).toString().toRequestBody(jsonMedia),
+                timeout = 60L,
+            )
+            items(JSONArray(res.text))
+        } catch (e: Throwable) {
+            dbg("search '$q' failed: ${e.message}")
+            emptyList()
+        }
+    }
+
+    // ---------------------------------------------------------------- details
+
+    override suspend fun load(url: String): LoadResponse? {
+        val id = url.substringAfter("id=", "").substringBefore("&").trim()
+        if (id.isBlank()) return null
+        dbg("load anime $id")
+        val j = JSONObject(apiGet("/api/anime/$id"))
+        val s = j.optJSONObject("series") ?: return null
+        val title = s.optString("english_title").ifBlank { s.optString("name") }.trim().ifBlank { return null }
+        val plot = s.optString("description").ifBlank { null }?.let { Jsoup.parse(it).text().trim().ifBlank { null } }
+        val tags = s.optString("genre").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+        val episodes = ArrayList<com.lagradost.cloudstream3.Episode>()
+        val eps = j.optJSONArray("episodes") ?: JSONArray()
+        for (i in 0 until eps.length()) {
+            val e = eps.optJSONObject(i) ?: continue
+            val epId = e.optString("id").ifBlank { continue }
+            val no = e.optString("episode_number").toIntOrNull() ?: (i + 1)
+            val ep = newEpisode(epId, fix = false)
+            ep.name = "Episode $no" + (if (e.optBoolean("is_dual_audio")) " (Dub)" else "")
+            ep.episode = no
+            ep.season = 1
+            ep.posterUrl = e.optString("thumbnail").ifBlank { null }
+            episodes.add(ep)
+        }
+        dbg("anime '$title' episodes=${episodes.size}")
+
+        return newTvSeriesLoadResponse(title, url, TvType.Anime, episodes) {
+            this.posterUrl = s.optString("cover_image").ifBlank { null }
+            this.backgroundPosterUrl = s.optString("banner_image").ifBlank { null }
+            this.plot = plot
+            this.tags = tags.ifEmpty { null }
+            this.year = s.optInt("season_year", 0).takeIf { it > 0 }
+            this.score = s.optInt("anilist_score", 0).takeIf { it > 0 }?.let { Score.from10(it / 10.0) }
+        }
+    }
+
+    // ---------------------------------------------------------------- playback
+
+    private fun qOf(label: String): Int = when (label.lowercase()) {
+        "1080p" -> Qualities.P1080.value
+        "720p" -> Qualities.P720.value
+        "480p" -> Qualities.P480.value
+        "360p" -> Qualities.P360.value
+        else -> Qualities.Unknown.value
+    }
+
+    override suspend fun loadLinks(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ): Boolean {
+        val epId = data.trim()
+        if (epId.isBlank()) return false
+        dbg("loadLinks episode=$epId")
+
+        val meta = JSONObject(app.get("$SITE/stream/metadata/$epId", headers = headers(), timeout = 60L).text)
+        val serverUrl = meta.optJSONArray("servers")?.optJSONObject(0)?.optString("url").orEmpty()
+        val qualities = ArrayList<String>()
+        val resolutions = meta.optJSONArray("resolutions")
+        if (resolutions != null) for (i in 0 until resolutions.length()) {
+            resolutions.optJSONObject(i)?.optString("quality")?.takeIf { it.isNotBlank() }?.let(qualities::add)
+        }
+        if (qualities.isEmpty()) qualities.addAll(listOf("1080p", "720p", "480p"))
+
+        var emitted = 0
+        for (quality in qualities) {
+            try {
+                val body = JSONObject()
+                    .put("quality", quality)
+                    .put("audioIndex", 0)
+                    .put("serverUrl", serverUrl)
+                val res = app.post(
+                    "$SITE/stream/start/$epId",
+                    headers = headers() + ("Content-Type" to "application/json"),
+                    requestBody = body.toString().toRequestBody(jsonMedia),
+                    timeout = 60L,
+                )
+                val streamUrl = JSONObject(res.text).optString("streamUrl")
+                if (streamUrl.isBlank()) continue
+                val local = PahenimeProxy.playlist(streamUrl)
+                callback.invoke(
+                    newExtractorLink(name, "$name $quality", local, ExtractorLinkType.M3U8) {
+                        this.quality = qOf(quality)
+                        this.referer = "$SITE/"
+                        this.headers = mapOf("Referer" to "$SITE/", "User-Agent" to UA)
+                    }
+                )
+                emitted++
+            } catch (e: Throwable) {
+                dbg("stream $quality failed: ${e.message}")
+            }
+        }
+        dbg("loadLinks emitted=$emitted")
+        if (emitted == 0) throw ErrorLoadingException("Pahenime: no stream available for this episode")
+        return true
+    }
+}

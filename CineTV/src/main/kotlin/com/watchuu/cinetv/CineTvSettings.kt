@@ -131,6 +131,16 @@ object CineTvSettings {
         })
 
         root.addView(TextView(act).apply {
+            text = "Premium status: VIP ACTIVE (far-future expiry ${CineTvProvider.MOD_VIP_EXPIRY_MS}) | " +
+                "Ad-free ON | Full-length playback, uncapped seeking, every audio track.\n" +
+                "Mirrors the modded APK's patched dd.l0.W() (VIP expiry) and dd.l0.z() (ad-free), " +
+                "so no VIP paywall, daily view limit, rewarded-ad gate or ad prompt applies."
+            textSize = 12f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(act, 12))
+        })
+
+        root.addView(TextView(act).apply {
             text = "Device ID: ${deviceId}"
             textSize = 12f
             setTypeface(Typeface.MONOSPACE)

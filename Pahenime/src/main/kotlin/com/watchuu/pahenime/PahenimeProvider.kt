@@ -12,8 +12,10 @@ import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mainPageOf
+import com.lagradost.cloudstream3.network.CloudflareKiller
 import com.lagradost.cloudstream3.newEpisode
 import com.lagradost.cloudstream3.newHomePageResponse
+import com.lagradost.cloudstream3.newMovieLoadResponse
 import com.lagradost.cloudstream3.newTvSeriesLoadResponse
 import com.lagradost.cloudstream3.newTvSeriesSearchResponse
 import com.lagradost.cloudstream3.utils.ExtractorLink
@@ -58,10 +60,10 @@ class PahenimeProvider : MainAPI() {
 
     override val mainPage = mainPageOf(
         "anime|" to "Latest Episodes",
-        "anime|popular" to "Popular",
     )
 
     private val jsonMedia = "application/json".toMediaType()
+    private val cf by lazy { CloudflareKiller() }
 
     private fun dbg(msg: String) {
         if (PahenimeSettings.debugLog) {
@@ -85,7 +87,7 @@ class PahenimeProvider : MainAPI() {
     )
 
     private suspend fun apiGet(path: String): String {
-        val res = app.get("$SITE$path", headers = headers(), timeout = 60L)
+        val res = app.get("$SITE$path", headers = headers(), timeout = 60L, interceptor = cf)
         if (res.code !in 200..299) throw ErrorLoadingException("Pahenime ${res.code}: $path")
         return res.text
     }
@@ -138,6 +140,7 @@ class PahenimeProvider : MainAPI() {
                 headers = headers() + ("Content-Type" to "application/json"),
                 requestBody = JSONObject().put("q", q).toString().toRequestBody(jsonMedia),
                 timeout = 60L,
+                interceptor = cf,
             )
             items(JSONArray(res.text))
         } catch (e: Throwable) {
@@ -151,6 +154,7 @@ class PahenimeProvider : MainAPI() {
     override suspend fun load(url: String): LoadResponse? {
         val id = url.substringAfter("id=", "").substringBefore("&").trim()
         if (id.isBlank()) return null
+        if (Regex("^[0-9a-f]{64}$").matches(id)) return loadEpisode(id, url)
         dbg("load anime $id")
         val j = JSONObject(apiGet("/api/anime/$id"))
         val s = j.optJSONObject("series") ?: return null
@@ -183,6 +187,21 @@ class PahenimeProvider : MainAPI() {
         }
     }
 
+    /** A /player?id=<episodeId> deep link becomes a single playable entry. */
+    private suspend fun loadEpisode(id: String, url: String): LoadResponse? {
+        dbg("load episode $id")
+        val j = JSONObject(apiGet("/api/episode/$id"))
+        val cur = j.optJSONObject("current") ?: return null
+        val series = cur.optString("english_title").ifBlank { cur.optString("series_name") }
+        val no = cur.optString("episode_number")
+        val title = listOf(series, if (no.isNotBlank()) "Episode $no" else "")
+            .filter { it.isNotBlank() }.joinToString(" - ")
+        return newMovieLoadResponse(title.ifBlank { "Pahenime Episode" }, url, TvType.AnimeMovie, id) {
+            this.posterUrl = cur.optString("thumbnail")
+                .ifBlank { cur.optString("cover_image").ifBlank { null } }
+        }
+    }
+
     // ---------------------------------------------------------------- playback
 
     private fun qOf(label: String): Int = when (label.lowercase()) {
@@ -203,7 +222,7 @@ class PahenimeProvider : MainAPI() {
         if (epId.isBlank()) return false
         dbg("loadLinks episode=$epId")
 
-        val meta = JSONObject(app.get("$SITE/stream/metadata/$epId", headers = headers(), timeout = 60L).text)
+        val meta = JSONObject(app.get("$SITE/stream/metadata/$epId", headers = headers(), timeout = 60L, interceptor = cf).text)
         val serverUrl = meta.optJSONArray("servers")?.optJSONObject(0)?.optString("url").orEmpty()
         val qualities = ArrayList<String>()
         val resolutions = meta.optJSONArray("resolutions")
@@ -224,6 +243,7 @@ class PahenimeProvider : MainAPI() {
                     headers = headers() + ("Content-Type" to "application/json"),
                     requestBody = body.toString().toRequestBody(jsonMedia),
                     timeout = 60L,
+                    interceptor = cf,
                 )
                 val streamUrl = JSONObject(res.text).optString("streamUrl")
                 if (streamUrl.isBlank()) continue

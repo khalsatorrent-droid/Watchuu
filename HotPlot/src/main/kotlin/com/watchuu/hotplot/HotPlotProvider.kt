@@ -1,6 +1,7 @@
 package com.watchuu.hotplot
 
 import android.util.Log
+import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.ErrorLoadingException
 import com.lagradost.cloudstream3.Episode
 import com.lagradost.cloudstream3.HomePageResponse

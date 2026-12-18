@@ -184,7 +184,7 @@ object HotPlotSettings {
             val logView = TextView(act).apply {
                 text = logs
                 textSize = 10f
-                setTypeface(typeface, Typeface.MONOSPACE)
+                setTypeface(Typeface.MONOSPACE)
                 setPadding(dp(act, 12), dp(act, 12), dp(act, 12), dp(act, 12))
                 movementMethod = ScrollingMovementMethod()
                 setTextIsSelectable(true)

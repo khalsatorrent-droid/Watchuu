@@ -286,8 +286,176 @@ class NovaTvProvider : MainAPI() {
         Src("MultiEmbed", "https://multiembed.mov/?video_id={id}&tmdb=1", "https://multiembed.mov/?video_id={id}&tmdb=1&s={s}&e={e}"),
         Src("Embed69", "https://embed69.org/f/{id}", "https://embed69.org/f/{id}"),
         Src("GmPlayer", "https://gmplayer.xyz/player/index.php?data={id}", null),
-        Src("GDrivePlayer", "https://databasegdriveplayer.xyz/player.php?imdb={id}", null),
+        Src("GDrivePlayer", "https://databasegdriveplayer.xyz/player.php?imdb={imdb}", "https://databasegdriveplayer.xyz/player.php?type=series&imdb={imdb}"),
+        Src("VidFast", "https://vidfast.pro/movie/{id}", "https://vidfast.pro/tv/{id}/{s}/{e}"),
+        Src("VidKing", "https://www.vidking.net/embed/movie/{id}", "https://www.vidking.net/embed/tv/{id}/{s}/{e}"),
+        Src("MovieAPI", "https://moviesapi.club/movie/{id}", "https://moviesapi.club/tv/{id}-{s}-{e}"),
+        Src("Voxzer", "https://player.voxzer.org/view/{id}", null),
+        Src("Fembed", "https://fembed-hd.com/v/{id}", null),
+        Src("Embedsito", "https://embedsito.com/v/{id}", null),
     )
+
+    private data class Meta(
+        val title: String,
+        val year: String,
+        val imdb: String,
+        val totalSeasons: Int?,
+        val type: String,
+    )
+
+    private suspend fun metaOf(type: String, id: Int): Meta {
+        val t = tmdb("/$type/$id", "&append_to_response=external_ids")
+        return Meta(
+            title = t.optString("title").ifBlank { t.optString("name") },
+            year = t.optString("release_date").ifBlank { t.optString("first_air_date") }.take(4),
+            imdb = t.optJSONObject("external_ids")?.optString("imdb_id").orEmpty(),
+            totalSeasons = t.optJSONArray("seasons")?.length(),
+            type = type,
+        )
+    }
+
+    private fun qOf(label: String): Int = when (label.lowercase().trim()) {
+        "4k", "2160p" -> Qualities.P2160.value
+        "1440p" -> Qualities.P1440.value
+        "1080p", "fhd" -> Qualities.P1080.value
+        "720p", "hd" -> Qualities.P720.value
+        "480p", "sd" -> Qualities.P480.value
+        "360p" -> Qualities.P360.value
+        "240p" -> Qualities.P240.value
+        else -> Qualities.Unknown.value
+    }
+
+    private suspend fun emit(url: String, quality: Int, label: String, callback: (ExtractorLink) -> Unit) {
+        if (!url.startsWith("http")) return
+        val kind = if (url.contains(".m3u8")) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
+        callback.invoke(newExtractorLink(name, label, url, kind) {
+            this.quality = quality
+            this.referer = "$SITE/"
+            this.headers = mapOf("Referer" to "$SITE/", "User-Agent" to UA)
+        })
+    }
+
+    /** VidRock: JSON of provider -> AES-GCM encrypted HLS url. */
+    private suspend fun vidRock(
+        type: String,
+        id: Int,
+        season: Int?,
+        episode: Int?,
+        callback: (ExtractorLink) -> Unit,
+    ): Int = try {
+        val url = if (type == "tv") "https://vidrock.net/api/tv/$id/${season ?: 1}/${episode ?: 1}"
+        else "https://vidrock.net/api/movie/$id"
+        val res = app.get(
+            url,
+            headers = mapOf("Referer" to "https://vidrock.net/", "Origin" to "https://vidrock.net", "User-Agent" to UA),
+            timeout = 30L,
+        )
+        val j = JSONObject(res.text)
+        var n = 0
+        for (k in j.keys()) {
+            val o = j.optJSONObject(k) ?: continue
+            if (o.optString("type") != "hls") continue
+            val dec = NovaTvCrypto.vidrockDecrypt(o.optString("url")) ?: continue
+            emit(dec, Qualities.Unknown.value, "$name · VidRock $k", callback)
+            n++
+        }
+        n
+    } catch (e: Throwable) {
+        dbg("vidrock failed: ${e.message}")
+        0
+    }
+
+    /** VidLink: salsa+poly1305 token, then the API's quality map. */
+    private suspend fun vidLink(
+        type: String,
+        id: Int,
+        season: Int?,
+        episode: Int?,
+        callback: (ExtractorLink) -> Unit,
+    ): Int = try {
+        val token = NovaTvCrypto.vidlinkToken(id.toString())
+        val path = if (type == "tv") "/${season ?: 1}/${episode ?: 1}" else ""
+        val url = "https://vidlink.pro/api/b/$type/$token$path?multiLang=0"
+        val res = app.get(
+            url,
+            headers = mapOf(
+                "Referer" to "https://vidlink.pro/",
+                "X-Playback-Environment" to "standard",
+                "User-Agent" to UA,
+            ),
+            timeout = 30L,
+        )
+        val qualities = JSONObject(res.text).optJSONObject("stream")?.optJSONObject("qualities") ?: return 0
+        var n = 0
+        for (k in qualities.keys()) {
+            val o = qualities.optJSONObject(k) ?: continue
+            val u = o.optString("url")
+            if (u.startsWith("http")) {
+                emit(u, qOf(o.optString("quality").ifBlank { k }), "$name · VidLink $k", callback)
+                n++
+            }
+        }
+        n
+    } catch (e: Throwable) {
+        dbg("vidlink failed: ${e.message}")
+        0
+    }
+
+    /** Videasy: seed -> sources-with-title -> custom stream cipher. */
+    private suspend fun videasy(
+        meta: Meta,
+        id: Int,
+        season: Int?,
+        episode: Int?,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ): Int = try {
+        val player = "https://player.videasy.to"
+        val embed = if (season == null) "$player/movie/$id" else "$player/tv/$id/$season/$episode"
+        val headers = mapOf(
+            "Referer" to embed,
+            "Origin" to player,
+            "User-Agent" to UA,
+            "Accept" to "application/json, text/plain, */*",
+        )
+        val api = "https://api.speedracelight.com"
+        val seed = JSONObject(app.get("$api/seed?mediaId=$id", headers = headers, timeout = 30L).text)
+            .optString("seed").trim()
+        if (seed.isEmpty()) return 0
+        val params = listOf(
+            "title" to meta.title, "mediaType" to meta.type, "year" to meta.year,
+            "totalSeasons" to (meta.totalSeasons?.toString() ?: ""),
+            "episodeId" to (episode ?: 1).toString(), "seasonId" to (season ?: 1).toString(),
+            "tmdbId" to id.toString(), "imdbId" to meta.imdb, "enc" to "2", "seed" to seed,
+        ).joinToString("&") { "${it.first}=${URLEncoder.encode(it.second, "UTF-8")}" }
+        val body = app.get("$api/cdn/sources-with-title?$params", headers = headers, timeout = 30L)
+            .text.trim()
+        val text = if (body.startsWith("{")) body else (NovaTvCrypto.videasyDecrypt(body, seed, id) ?: return 0)
+        val payload = JSONObject(text)
+        var n = 0
+        val sources = payload.optJSONArray("sources")
+        if (sources != null) for (i in 0 until sources.length()) {
+            val o = sources.optJSONObject(i) ?: continue
+            val u = o.optString("url").ifBlank { o.optString("file") }
+            if (!u.startsWith("http")) continue
+            emit(u, qOf(o.optString("quality")), "$name · Videasy", callback)
+            n++
+        }
+        val subs = payload.optJSONArray("subtitles")
+        if (subs != null) for (i in 0 until subs.length()) {
+            val o = subs.optJSONObject(i) ?: continue
+            val u = o.optString("url").ifBlank { o.optString("file") }
+            if (u.startsWith("http")) {
+                subtitleCallback.invoke(
+                    newSubtitleFile(o.optString("label").ifBlank { o.optString("lang") }, u)
+                )
+            }
+        }
+        n
+    } catch (e: Throwable) {
+        dbg("videasy failed: ${e.message}")
+        0
+    }
 
     private fun vixHeaders(origin: String) = mapOf(
         "User-Agent" to UA,
@@ -357,12 +525,24 @@ class NovaTvProvider : MainAPI() {
         var emitted = 0
         if (vixSrc(id, season, episode, callback)) emitted++
 
+        val meta = try {
+            metaOf(type, id)
+        } catch (e: Throwable) {
+            dbg("metadata for resolvers failed: ${e.message}")
+            null
+        }
+        emitted += vidRock(type, id, season, episode, callback)
+        emitted += vidLink(type, id, season, episode, callback)
+        if (meta != null) emitted += videasy(meta, id, season, episode, subtitleCallback, callback)
+
         for (src in sources) {
             val template = if (type == "tv") src.tv ?: continue else src.movie
             val url = template
                 .replace("{id}", id.toString())
                 .replace("{s}", (season ?: 1).toString())
                 .replace("{e}", (episode ?: 1).toString())
+                .replace("{imdb}", meta?.imdb.orEmpty())
+            if (url.contains("{")) continue
             try {
                 if (loadExtractor(url, "$SITE/", subtitleCallback, callback)) {
                     emitted++

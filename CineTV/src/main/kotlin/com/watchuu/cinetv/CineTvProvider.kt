@@ -379,7 +379,7 @@ class CineTvProvider : MainAPI() {
     private fun tagsOf(info: JSONObject): List<String> {
         val out = LinkedHashSet<String>()
         jstr(info, "vod_tag")
-            .split("/", ",", "ï¼Œ", "|")
+            .split("/", ",", "，", "|")
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .forEach { out.add(it) }
@@ -731,7 +731,7 @@ class CineTvProvider : MainAPI() {
                 if (type <= 0 || type == defaultAudio) continue
                 val trackName = jstr(o, "type_name").ifBlank { "Audio $type" }
                 try {
-                    addTrack(type, "$name Â· $trackName")
+                    addTrack(type, "$name · $trackName")
                 } catch (e: Throwable) {
                     dbg("audio track $type ($trackName) failed: ${e.message}")
                 }

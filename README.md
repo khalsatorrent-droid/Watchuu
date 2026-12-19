@@ -2,7 +2,7 @@
 
 # 🎬 Watchuu
 
-### One link. A whole shelf of CloudStream extensions. 🍿
+### One short code. A whole shelf of CloudStream extensions. 🍿
 
 [![Build](https://github.com/khalsatorrent-droid/Watchuu/actions/workflows/build.yml/badge.svg)](https://github.com/khalsatorrent-droid/Watchuu/actions/workflows/build.yml)
 [![CloudStream](https://img.shields.io/badge/CloudStream-repository-blueviolet)](https://github.com/recloudstream/cloudstream)
@@ -26,15 +26,24 @@ Watchuu is a **shelf full of those extensions**. 🛒 Add the shelf once, then t
 ## 🚀 Add it to CloudStream
 
 1. 📲 Open **CloudStream**, then **Settings → Extensions → Add repository**.
-2. 📋 Copy this link and paste it there:
+2. ⌨️ Type this short code as the repository address:
 
    ```
-   https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/main/repo.json
+   watchuu
    ```
 
 3. 🧩 Open **Watchuu** in the list and install the extensions you want.
 
 🎉 That's it! Go back to the home screen and pick one of your new extensions.
+
+<details>
+<summary>🔗 Short code not working? Use the full link</summary>
+
+```
+https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/main/repo.json
+```
+
+</details>
 
 > 🌉 **Using [CNCVerse Bridge](https://github.com/khalsatorrent-droid/CNCVerse-Bridge)?** Watchuu is already in its **Extensions** tab. Nothing to paste.
 
@@ -54,13 +63,13 @@ Watchuu is a **shelf full of those extensions**. 🛒 Add the shelf once, then t
 
 Some extensions do more than one job, so these add up to more than 59. Most are in English, and a few are in Hindi.
 
-🔞 **Sharing your device with children?** Check an extension's description before you install it, and skip the ones marked NSFW. Nothing is installed unless you choose it.
+🔞 **Sharing your device with children?** Check an extension's type before you install it, and skip the ones marked NSFW. Nothing is installed unless you choose it.
 
 ---
 
 ## 💡 Good to know
 
-- 🔄 **Updates come by themselves** from the same link when something is fixed.
+- 🔄 **Updates come by themselves** when something is fixed.
 - ⚙️ **Some extensions have settings**, such as a sign-in or a region. Look for the gear next to the extension.
 - 🎵 **Music extensions** appear in CloudStream like any other extension.
 
@@ -70,7 +79,7 @@ Some extensions do more than one job, so these add up to more than 59. Most are 
 
 | Problem | Try this |
 |---|---|
-| 🔗 The link isn't accepted | Copy it again. It must start with `https` and end with `repo.json` |
+| ⌨️ The short code isn't accepted | Check the spelling: `watchuu`, with two u's at the end. Or use the full link |
 | 📭 An extension is empty | The website may be down or changed. Update the extension, or try later |
 | 🛡️ It's stuck on a check | Open the extension's settings and look for a Cloudflare option |
 | ▶️ A video won't play | Pick another source from the list |
@@ -83,7 +92,7 @@ Still broken? [Open an issue](https://github.com/khalsatorrent-droid/Watchuu/iss
 ## 📖 Tiny dictionary
 
 - **Extension** 🧩: an add-on that teaches CloudStream one website
-- **Repository** 🛒: a shelf of extensions you add with one link
+- **Repository** 🛒: a shelf of extensions you add with one short code
 - **Source** ▶️: one of the places a video can play from
 - **NSFW** 🔞: for adults only
 

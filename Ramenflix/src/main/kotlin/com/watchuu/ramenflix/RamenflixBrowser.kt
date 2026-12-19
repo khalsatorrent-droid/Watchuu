@@ -119,7 +119,7 @@ object RamenflixBrowser {
         )
     }
 
-    private fun solveIfAllowed(): Boolean =
+    private suspend fun solveIfAllowed(): Boolean =
         RamenflixSettings.autoPrompt && solveInteractive(RamenflixSettings.currentActivity())
 
     private fun ok(code: Int, body: String): Boolean =
@@ -198,7 +198,7 @@ object RamenflixBrowser {
         }
     }
 
-    private fun hasClearance(url: String = SITE): Boolean = try {
+    fun hasClearance(url: String = SITE): Boolean = try {
         applyManualCookie()
         CookieManager.getInstance().getCookie(url)?.contains("cf_clearance") == true
     } catch (_: Throwable) {

@@ -128,8 +128,13 @@ class RamenflixProvider : MainAPI() {
         return o.str("rating").equals("Rx", true)
     }
 
-    private fun isMovieType(o: JSONObject): Boolean =
-        o.str("type").equals("Movie", true) || o.str("type").equals("Movie Special", true)
+    private fun isMovieType(o: JSONObject): Boolean {
+        val type = o.str("type")
+        if (type.equals("Movie", true) || type.equals("Movie Special", true)) return true
+        // detail answers have no top-level type - it sits in terms_by_type
+        val kinds = o.optJSONObject("terms_by_type")?.optJSONArray("type")?.strings().orEmpty()
+        return kinds.any { it.equals("Movie", true) }
+    }
 
     private fun itemToSearch(o: JSONObject): SearchResponse? {
         val id = o.str("id")

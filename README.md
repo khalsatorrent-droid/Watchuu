@@ -36,12 +36,12 @@ settings; this page deliberately does not list them.
 
 | Type tag | Modules |
 |----------|---------|
-| Movie | 18 |
-| TV series | 19 |
-| Anime, including anime movies | 11 |
+| Movie | 17 |
+| TV series | 18 |
+| Anime, including anime movies | 12 |
 | Asian and short drama | 6 |
 | Music, lossless | 5 |
-| Adult | 29 |
+| Adult | 30 |
 | Live and other catalogue types | 6 |
 
 A module can carry more than one tag, so these do not add up to 59.

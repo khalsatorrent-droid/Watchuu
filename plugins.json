@@ -1,0 +1,1301 @@
+[
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Almostott.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "Almostott",
+        "internalName": "Almostott",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies, TV and anime from Almostott (almostott.aethoflix.world) - TMDB catalog, 13 embed servers incl. anime (MegaPlay, 4Animo, Vumeto)",
+        "fileSize": 96118,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=almostott.aethoflix.world&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-2d56427c475bb39a145616904644ef0c97ad39c6281ca188722f4ede8b371683"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Archivebate.cs3",
+        "status": 1,
+        "version": 10,
+        "name": "Archivebate",
+        "internalName": "Archivebate",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Archived cam shows from Archivebate (archivebate.com)",
+        "fileSize": 81182,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=archivebate.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-1681ebeba30f8c870a5598cad5780b6ba3c9feda63d802afdbd4849ec8374d57"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Arcod.cs3",
+        "status": 1,
+        "version": 6,
+        "name": "Arcod",
+        "internalName": "Arcod",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Arcod - lossless music from player.arcod.xyz. Search songs and albums and play them in FLAC. Signing in from settings is optional - the catalogue plays without it.",
+        "fileSize": 77007,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Music",
+            "Others"
+        ],
+        "iconUrl": "https://player.arcod.xyz/favicon.ico",
+        "apiVersion": 1,
+        "fileHash": "sha256-470bc6e6edcf89ecd71ecb81ea089b13deb5a5810318238c0dc2a261d17c4f80"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Atlantic.cs3",
+        "status": 1,
+        "version": 10,
+        "name": "Atlantic",
+        "internalName": "Atlantic",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Atlantic - films and series from TMDB, played through Atlantic's own source resolvers. Works out of the box; the resolver library is downloaded the first time something is played.",
+        "fileSize": 103109,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=atlantic.bz&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-4f9e875132b1a359e603e804ab1134734ca910bb46b6037c49a3298e29d181ec"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Beeg.cs3",
+        "status": 1,
+        "version": 7,
+        "name": "Beeg",
+        "internalName": "Beeg",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Adult videos from beeg.porn - Latest, Trending, Best & Search",
+        "fileSize": 70307,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://beeg.porn/favicon.ico",
+        "apiVersion": 1,
+        "fileHash": "sha256-dbb8334f4602447bde5f0106631646bd545a5954b26d7d49bd05abb8df860cfa"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/BikiniFlix.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "BikiniFlix",
+        "internalName": "BikiniFlix",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies, TV shows and anime from BikiniFlix - TMDB catalogue, search, standard HLS plus PNG-XOR streams decoded on the fly so every source plays",
+        "fileSize": 83538,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=bikiniflix.xyz&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-8d97e6ea2063b38464744c758f8ea3ae7e50ccdf9a7e5e1f23f7fed4f91db96f"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/BluMovies.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "BluMovies",
+        "internalName": "BluMovies",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Adult parody movies (xxxparodyhd.net) as served by the Blu Movies app",
+        "fileSize": 64628,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=xxxparodyhd.net&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-6287db4b0a461dd07ac6c7e06df6c0f4cac322de439d273b47c3d9bc5228745e"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Camraja.cs3",
+        "status": 1,
+        "version": 6,
+        "name": "Camraja",
+        "internalName": "Camraja",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Webcam show recordings from camraja.com - paged latest, popular, most viewed, longest and tag rows, paged search, with a Cloudflare solver",
+        "fileSize": 96173,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=camraja.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-c818380bdde1f13a6eedc4807a33f880eb50706c5e1939b5ba5412d799afb32c"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/CineLite.cs3",
+        "status": 1,
+        "version": 30,
+        "name": "CineLite",
+        "internalName": "CineLite",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV shows from CineLite (cinelite.xyz) - TMDB catalog with HLS streams",
+        "fileSize": 150616,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://cinelite.xyz/cinelite-logo.png",
+        "apiVersion": 1,
+        "fileHash": "sha256-d58f381e28eda9d6c1e8dba22241dbd1e4d96829b2a0e583b1556246f877ffb2"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Cinesrc.cs3",
+        "status": 1,
+        "version": 7,
+        "name": "Cinesrc",
+        "internalName": "Cinesrc",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "CineSrc - search any movie or series by title and get every server it offers, resolved through the site's own player",
+        "fileSize": 67350,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=cinesrc.st&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-8f9fd2bbcb12469cd7d9baac9de57fed913bb4642639616e13a109273a93a3ce"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/CineTV.cs3",
+        "status": 1,
+        "version": 6,
+        "name": "CineTV",
+        "internalName": "CineTV",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies, TV shows, anime and Korean/Thai dramas from CineTV - full catalogue, search and every stream (including premium) ad-free and unlocked",
+        "fileSize": 90645,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "hi",
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=filmin.ajfysu.com&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-7e8234eef539b86111dbcbef1030a4b5f01d8ca45df319293bc3726d7d616407"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/ClownIPTVPlus.cs3",
+        "status": 1,
+        "version": 6,
+        "name": "ClownIPTVPlus",
+        "internalName": "ClownIPTVPlus",
+        "authors": [
+            "NivinCNC"
+        ],
+        "description": "Clown IPTV playlist with a country / region filter and an NSFW toggle (settings gear)",
+        "fileSize": 65265,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Live"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=sxcce.dpdns.org&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-ef4c5c9719e499ed660c3a2009e7856d61054a28db4cbf2ea073ffb5a49ffb5d"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Cyneva.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "Cyneva",
+        "internalName": "Cyneva",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies, TV shows and anime from Cyneva - TMDB catalogue, search, every HLS provider the site resolves, with subtitles",
+        "fileSize": 74489,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=cyneva.space&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-63367bc5a93eb9ca197ba3c437fd388edc334381c0550b4476eb36bdcb65e436"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Dashreels.cs3",
+        "status": 1,
+        "version": 22,
+        "name": "Dashreels",
+        "internalName": "Dashreels",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Short-form vertical drama episodes from Dashreels (dashtoon.ai) - Hindi & English shows, free and premium",
+        "fileSize": 94274,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "hi",
+        "tvTypes": [
+            "AsianDrama"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=dashreels.com&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-a03228507594b9fffde84dab3386274a4187dace6dae2fddb3b2deb6b943dbc0"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Desihub.cs3",
+        "status": 1,
+        "version": 6,
+        "name": "Desihub",
+        "internalName": "Desihub",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Indian adult content from desihub.sh - Explore, Feed, Search & Direct Streams",
+        "fileSize": 59675,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://desihub.sh/favicon.ico",
+        "apiVersion": 1,
+        "fileHash": "sha256-4be32cd876c67dccd48d0325e3e3941e75f6dcad4d6800272d6b438318019740"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Desihub1net.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "Desihub1net",
+        "internalName": "Desihub1net",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Indian adult videos from desihub1.net - latest, categories, search, 480p to 1080p where available",
+        "fileSize": 66282,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=desihub1.net&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-53f1da4f65ab0cf4d6fa08230ed6ce3f95876c5540fbc8bb5d3084e6b012c475"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Desihubskin.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "Desihubskin",
+        "internalName": "Desihubskin",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Indian adult videos from desihub.skin - latest, featured, paged listings and search",
+        "fileSize": 60953,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=desihub.skin&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-b775edb61a3a6da468ae277fc84fa84bbca551e3f6c4292f694ac9230dc5eb14"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Desimaal.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "Desimaal",
+        "internalName": "Desimaal",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Uncut Hindi web series from desimaal.live - Ullu, MoodX, PrimePlay, Rabbit and more",
+        "fileSize": 59942,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "hi",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=desimaal.live&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-0f7556962dd337edddbfff7388bc3ae1efa7db95ddf612c1150d334831ce2f32"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/DesireMovies.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "DesireMovies",
+        "internalName": "DesireMovies",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Bollywood, Hollywood and South movies from 1DesireMovies - 480p to 2160p, via hubcloud, hubdrive and gdflix",
+        "fileSize": 64970,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "hi",
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=1desiremovies.lat&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-1360e61f4fdfb6332fd112f5cc6669d44d3e6a21b90a6e3a21c4e764a21bbc9c"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/DropMMS.cs3",
+        "status": 1,
+        "version": 7,
+        "name": "DropMMS",
+        "internalName": "DropMMS",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "DropMMS forum: desi, OnlyFans, viral and world videos. Streams are read from each topic's opening post (LuluStream, StreamTape, DoodStream and more).",
+        "fileSize": 70212,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "hi",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=dropmms.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-08e4125b2c9228bbd11fbd674e8455cf4edc7121374392958b41c15ecb950864"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/EightKPorner.cs3",
+        "status": 1,
+        "version": 6,
+        "name": "EightKPorner",
+        "internalName": "EightKPorner",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "HD videos from 8kporner.com - categories, search, with a Cloudflare bypass in settings",
+        "fileSize": 89360,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=8kporner.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-1a93780269c15a494838aaa4bb60feaf726730ce0af6a3d4751a05a79f08090f"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/FamilyPornHD.cs3",
+        "status": 1,
+        "version": 14,
+        "name": "FamilyPornHD",
+        "internalName": "FamilyPornHD",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Family-themed HD videos from familypornhd.com - latest, categories and search",
+        "fileSize": 93648,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://familypornhd.com/wp-content/uploads/2024/07/cropped-favicon-192x192.png",
+        "apiVersion": 1,
+        "fileHash": "sha256-b4687f4699652c3861458939aeb0d8d232e1aeee88bf58afc87a31f557723ab7"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Flixoid.cs3",
+        "status": 1,
+        "version": 6,
+        "name": "Flixoid",
+        "internalName": "Flixoid",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV shows from Flixoid (FlixTech) - TMDB catalogue with multiple stream servers (VidRock, VidLink, VidFast, Vidsrc and more), subtitles and a Cloudflare bypass",
+        "fileSize": 89306,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=flixoid.com&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-8a6eb2716f96bdb39ae847cd0fa2850b2164e0bbba5f7ea5d7811b41410d8e22"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/FlixVision.cs3",
+        "status": 1,
+        "version": 7,
+        "name": "FlixVision",
+        "internalName": "FlixVision",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies & series from the Flix Vision app: TMDB catalogue with its FVStream sources (Dexter, AllMovieLand multi-audio incl. Hindi, VixSrc, Cloudnestra)",
+        "fileSize": 121950,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=flixvision.tv&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-c168efa270c4e862cbff97134068159aa2e0f748b573e4144d2747c624eccbb6"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Freeuseporn.cs3",
+        "status": 1,
+        "version": 6,
+        "name": "Freeuseporn",
+        "internalName": "Freeuseporn",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Freeuse, mind-control and hypno porn from freeuseporn.com - latest, categories and search (direct MP4, marked by real resolution)",
+        "fileSize": 60736,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.freeuseporn.com/images/favicons/favicon-96x96.png",
+        "apiVersion": 1,
+        "fileHash": "sha256-d5e5930a065ca7d0fd3c5f6e14e9b59cde0826f7139b670ccc5bd0e94552cd3b"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Fullvideosporn.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "Fullvideosporn",
+        "internalName": "Fullvideosporn",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Videos from fullvideosporn.com - latest, top, search, every quality the player offers",
+        "fileSize": 62032,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=fullvideosporn.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-5557bdff5c32b7ec6b6f958eb4d325389f40a9c8f84122467cb16d0b7e36e8f2"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/HotMovies.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "HotMovies",
+        "internalName": "HotMovies",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Adult movies from porn-xp.eu, as served by the Hot Movies app (direct 360/720/1080p MP4)",
+        "fileSize": 62887,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=porn-xp.eu&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-14802699864b29c9b4b680991fed909a31c6d838d206595132f673a7b2c46578"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/HotPlot.cs3",
+        "status": 1,
+        "version": 6,
+        "name": "HotPlot",
+        "internalName": "HotPlot",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Short dramas from HotPlot - full catalogue, search, every episode unlocked (automatic anonymous account) and multi-language subtitles",
+        "fileSize": 76746,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "TvSeries"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=hotplot.ai&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-071f41a1e6098fe2d7c40cb68563f87711d6588cdf5011446fbb88235f4c642c"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Javct.cs3",
+        "status": 1,
+        "version": 8,
+        "name": "Javct",
+        "internalName": "Javct",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "JAV from javct.net - censored, uncensored, amateur and subtitled, latest and most viewed, search, with the F4 / FL / VIP servers",
+        "fileSize": 79859,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=javct.net&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-b8367a48b8f035e153a36bf8971c95af7fc24af57e8bc0231e5523c0dc116172"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Jhoomo.cs3",
+        "status": 1,
+        "version": 3,
+        "name": "Jhoomo",
+        "internalName": "Jhoomo",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "JioSaavn only: search songs, albums and artists, and play them at the bitrate you choose (settings gear)",
+        "fileSize": 94574,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Music",
+            "Others"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=jiosaavn.com&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-75ee73c4a1107bef4cd6bf4aca9cde85a766c00f77a7750564bf898ce88d2a28"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/KiligDrama.cs3",
+        "status": 1,
+        "version": 12,
+        "name": "KiligDrama",
+        "internalName": "KiligDrama",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Vertical short dramas from KiligDrama (kiligdrama.com) - ReelShort, DramaBox, ShortMax, GoodShort and more, free in HD",
+        "fileSize": 120364,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "AsianDrama"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=kiligdrama.com&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-a66572b322e06d790af14936d5b258d291e6c7cc2d81725aa06de52ba310e6b1"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/LatestPornVideo.cs3",
+        "status": 1,
+        "version": 29,
+        "name": "LatestPornVideo",
+        "internalName": "LatestPornVideo",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Latest free porn videos from latestpornvideo.com \u2014 streaming via luluvido / hanerix embeds",
+        "fileSize": 63815,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=latestpornvideo.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-d7f109595f60b9f288509cf4470150fe2ced5965913fd41d4d403e6554f74401"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Mmshunt.cs3",
+        "status": 1,
+        "version": 17,
+        "name": "Mmshunt",
+        "internalName": "Mmshunt",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Desi videos from MMSHunt - forum sections with paging and search, links resolved through Cloudstream's own extractors",
+        "fileSize": 74827,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=mmshunt.net&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-7bbca40e6d138de43d3ab4ecdc56d13731a1da70fe056ca76a578495da881ba1"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Mmsvibex.cs3",
+        "status": 1,
+        "version": 10,
+        "name": "Mmsvibex",
+        "internalName": "Mmsvibex",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV series from Mmsvibex (mmsvibex.life)",
+        "fileSize": 61026,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=mmsvibex.life&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-ef8cade7f89d1d76c01dfee722e63cb8274d31a9843fc50bb3031b7c1eb8bec6"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Monochrome.cs3",
+        "status": 1,
+        "version": 7,
+        "name": "Monochrome",
+        "internalName": "Monochrome",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Lossless music from Monochrome (monochrome.st) - search songs, albums and artists; passes the site's playback check automatically",
+        "fileSize": 82106,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Music"
+        ],
+        "iconUrl": "https://monochrome.st/assets/appicon.png",
+        "apiVersion": 1,
+        "fileHash": "sha256-1ce835da937c69b20a7348ba6597130fc57d86a1e4f50113d010b57dead6d4a4"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Moovlix.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "Moovlix",
+        "internalName": "Moovlix",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Hindi web series, movies and reels from Moovlix (lumiaura.in) - all Membership/premium videos play without a subscription",
+        "fileSize": 68478,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "hi",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=moovlix.app&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-215638256b2b1844b35476cb9d0da89b341c9ac37cfe3b31735172adc2f51baf"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MovieNerds.cs3",
+        "status": 1,
+        "version": 11,
+        "name": "MovieNerds",
+        "internalName": "MovieNerds",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV shows from movienerds.site - TMDB catalogue with HLS streams and subtitles",
+        "fileSize": 73310,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://movienerds.site/favicon.ico",
+        "apiVersion": 1,
+        "fileHash": "sha256-e6221c3fd46a5f5438ac0504fbf8020a47a33acd6ce0b74e3503642f90bc374e"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MoviesHub.cs3",
+        "status": 1,
+        "version": 7,
+        "name": "MoviesHub",
+        "internalName": "MoviesHub",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and web series from Movies Hub (movieshubapk.xyz) - full catalogue, every server and live TV, with all premium content playable",
+        "fileSize": 80265,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "hi",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Live"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=movieshubapk.xyz&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-a374c0fd98e84c9c5e7fe6c1a0956d941efa9e4716cfba6b67d2d852f25318e4"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MusicBox.cs3",
+        "status": 1,
+        "version": 85,
+        "name": "MusicBox",
+        "internalName": "MusicBox",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Music \u2013 multi-provider (JioSaavn, Deezer, TIDAL, Qobuz, Amazon, Apple Music, SoundCloud, YouTube Music, Beatport, Jellyfin; Spotify, Melon, Genie and Bugs catalogues) with ZARZ signed-session playback and in-app authorization",
+        "fileSize": 294005,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Music",
+            "Others"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=jiosaavn.com&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-c856fafcb1c78008435d4aecb7e9d3c7453f5d2d8fe6bd2ab5dc445899ca187f"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/NartoDrama.cs3",
+        "status": 1,
+        "version": 10,
+        "name": "NartoDrama",
+        "internalName": "NartoDrama",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Short dramas, movies and anime from Narto Drama (narto-drama.com) - DramaBox, ReelShort, ShortMax and 50+ providers",
+        "fileSize": 120184,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "AsianDrama",
+            "TvSeries",
+            "Movie",
+            "Anime"
+        ],
+        "iconUrl": "https://narto-drama.com/favicon.ico",
+        "apiVersion": 1,
+        "fileHash": "sha256-0d385727a66e75d81c8e0c4ef2753fdcc710a14cf1585b95477cf8bb695ef1f6"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Netout.cs3",
+        "status": 1,
+        "version": 6,
+        "name": "Netout",
+        "internalName": "Netout",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "NetOut (netout.pages.dev) - movies, series, anime and dramas with the site's own HLS streams, multiple servers, audio tracks and subtitles",
+        "fileSize": 79896,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=netout.pages.dev&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-9b7fb1b3842504896c37ad834f5654a3296034b98fbf57dff75d9aab1b891ef6"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Pahenime.cs3",
+        "status": 1,
+        "version": 8,
+        "name": "Pahenime",
+        "internalName": "Pahenime",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Anime from Pahenime - catalogue, search, series details and every episode/quality, with the site's image-wrapped HLS decoded through a localhost proxy",
+        "fileSize": 92160,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=pahenime.com&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-f09832e83030ad2cef51e8bdf10820b5b8f8473117601c602c7ba46aad36e2ab"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/PopupBlocker.cs3",
+        "status": 1,
+        "version": 3,
+        "name": "PopupBlocker",
+        "internalName": "PopupBlocker",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Closes popups opened by other extensions when they contain words you choose. Add the words in this extension's settings.",
+        "fileSize": 62883,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Others"
+        ],
+        "apiVersion": 1,
+        "fileHash": "sha256-f036151e6661b0795dbb9652ba200504320a9e5390f0ae2264ce4feecbb06448"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Porneec.cs3",
+        "status": 1,
+        "version": 7,
+        "name": "Porneec",
+        "internalName": "Porneec",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Videos from porneec.com - latest and search",
+        "fileSize": 64098,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=porneec.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-093b64b19c7e6833124f1b6bf9f5981508d87d2bcf7e6a85ce87bad832e9e482"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Pornxday.cs3",
+        "status": 1,
+        "version": 19,
+        "name": "Pornxday",
+        "internalName": "Pornxday",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Videos from pornxday.com - latest, categories and search",
+        "fileSize": 97212,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=pornxday.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-68bfcc862aeda2857b8b9017d0547605f4325ec2a230ce0e6baa06f0ce9de3f0"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Ramenflix.cs3",
+        "status": 1,
+        "version": 6,
+        "name": "Ramenflix",
+        "internalName": "Ramenflix",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Anime from Ramenflix (ramenflix.com) - home rows, paged genres, search, series details and every sub/dub episode, with MegaPlay HLS streams and subtitles, plus a Cloudflare solver",
+        "fileSize": 99322,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Anime",
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=ramenflix.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-171b46a510dda5765fb94823746bb53e9b8faa84c2deb50412291ce0b102c605"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/RedFlix.cs3",
+        "status": 1,
+        "version": 7,
+        "name": "RedFlix",
+        "internalName": "RedFlix",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies, TV and anime from RedFlix (redflix.one) - TMDB catalog, 13 embed servers incl. Hindi",
+        "fileSize": 94322,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=redflix.one&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-d911d3986f1b10e93c251df970f252b180c4b03cc9b97a416d508051a6bb30f8"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Reezn.cs3",
+        "status": 1,
+        "version": 6,
+        "name": "Reezn",
+        "internalName": "Reezn",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV shows from Reezn (reezntvapp.com) - TMDB catalogue with multiple stream servers (VidRock, VidLink and embeds), subtitles and a Cloudflare bypass",
+        "fileSize": 98261,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=reezntvapp.com&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-d4a9d176271495b34867a64f4de7b4745648dd9e79bf07e9f5f75222fa401945"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Ssrmovies.cs3",
+        "status": 1,
+        "version": 8,
+        "name": "Ssrmovies",
+        "internalName": "Ssrmovies",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Bollywood, Hollywood and dubbed movies and series from SSR Movies - 480p to 4K via gdflix, hubcloud, streamtape and more",
+        "fileSize": 100107,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "hi",
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=ssrmovies.page&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-56b02ad4489faafc134b4caedf558af85a4e1b914d46343587947febf0c8984f"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/StoryReel.cs3",
+        "status": 1,
+        "version": 29,
+        "name": "StoryReel",
+        "internalName": "StoryReel",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Short-form vertical drama episodes from StoryReel - Hindi, English & multi-language shows, free and premium",
+        "fileSize": 106849,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "AsianDrama"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=storyreel.life&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-df6b318bced95bbae8e5502697c19b2b2249af0c696689d2d86bb756a019ecc7"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/StoryTV.cs3",
+        "status": 1,
+        "version": 10,
+        "name": "StoryTV",
+        "internalName": "StoryTV",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Short-form vertical drama episodes from Story TV (storytv.asia) - Hindi shows, all episodes including premium unlocked",
+        "fileSize": 68903,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "hi",
+        "tvTypes": [
+            "AsianDrama"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=storytv.asia&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-9bfc9f1e1553567dd821085163ee0558438f62997759b7a66866a193b5b93bf4"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/SuperJav.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "SuperJav",
+        "internalName": "SuperJav",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "JAV from SupJav (supjav.com) - censored, uncensored, subtitled, with multiple servers",
+        "fileSize": 66208,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=supjav.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-9699dc18f90ba92ebceef43c3dfff0bd01f335384f6e6f0b585e1a1a417c2c62"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Taboodaddy.cs3",
+        "status": 1,
+        "version": 7,
+        "name": "Taboodaddy",
+        "internalName": "Taboodaddy",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Taboo videos from taboodaddy.com - latest, categories and search",
+        "fileSize": 62309,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=taboodaddy.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-ad0c3af7417ed7355c7f1117694965fb84597c6c938a71cee9936c6f892933e5"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Tabooporn.cs3",
+        "status": 1,
+        "version": 7,
+        "name": "Tabooporn",
+        "internalName": "Tabooporn",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Taboo videos from tabooporn.to - latest, most popular, top rated and search",
+        "fileSize": 60507,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=tabooporn.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-39290dd9e6f8324053654c09da5c8da272097c316be064b371abeb291b588da5"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/TadkaX.cs3",
+        "status": 1,
+        "version": 9,
+        "name": "TadkaX",
+        "internalName": "TadkaX",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "TadkaX - desi videos, OTT films and web series. Home feed, categories, tags, studios, search and 480p/720p/1080p playback.",
+        "fileSize": 62680,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.tadkax.com/favicon.ico",
+        "apiVersion": 1,
+        "fileHash": "sha256-ebff729fd4f92386080149580f65b4b2820983b0b9faee37328e518e45b1a17d"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/TgMusic.cs3",
+        "status": 1,
+        "version": 50,
+        "name": "TgMusic",
+        "internalName": "TgMusic",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Search music in several catalogues (JioSaavn, Deezer, Apple Music, SoundCloud, YouTube Music), then let your own Telegram bots download it. Sign in to Telegram once, add any number of bots, pick the catalogue and the bot, and the file the bot sends back is played.",
+        "fileSize": 315130,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Music",
+            "Others"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=telegram.org&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-7b498499063d6c5ac3c1d83479e88e7b24037b6fa4b994a945ca0efbc23d37eb"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/TPlayLive.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "TPlayLive",
+        "internalName": "TPlayLive",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Live TV from T Play Ultimate \u2014 2500+ bundled channels (Entertainment, Movies, News, Sports, Music, Kids, Religious and more) plus live iptv-org playlists (Bangla, Hindi, movies, sports, kids, music). Direct HLS, grouped and searchable.",
+        "fileSize": 61806,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Live"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=iptv-org.github.io&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-4cf187a8d5ac3568fd4b9fe18fa03d545b7387051bdaa4cb240e79abffbdeafb"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Vedu.cs3",
+        "status": 1,
+        "version": 10,
+        "name": "Vedu",
+        "internalName": "Vedu",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies, TV and anime (TMDB catalog) using part of the Vedu app's sources: Orbit servers (VidRock, Vidnest, VidKing, VidLink, VidUp, Videasy, 111Movies, 2Embed, Peachify, Cinezo, Vidlove, Vidsuper), Nova (Bingr) servers and anime adapters, MovieBox, Flixer, VidFast, VidSrc, NetMirror, 9Anime, AnimePahe, Dramika, plus MovieBox ShortTV and ReelShort (free episodes) short dramas. Not included: Bollywood (Pikashow), YouTube and AnimePahe's FlixCloud server",
+        "fileSize": 265555,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime",
+            "AnimeMovie",
+            "AsianDrama"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=moviesbox.net.co&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-f312ba5a56165521d923175b0606cc2fb9eaba491417f0e44e4314132f3f1f98"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Vivarium.cs3",
+        "status": 1,
+        "version": 8,
+        "name": "Vivarium",
+        "internalName": "Vivarium",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV from Vivarium (vivarium.su) - TMDB catalog, streams caught behind Cloudflare in a hidden browser",
+        "fileSize": 121587,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=vivarium.su&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-e8771523928913d18c309359dde319f126397d3b35cf7a705b99b76c5f88e7d8"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/XFantazy.cs3",
+        "status": 1,
+        "version": 15,
+        "name": "XFantazy",
+        "internalName": "XFantazy",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Free HD videos from XFantazy.com - New, Trending, Most Viewed, search and streaming",
+        "fileSize": 64958,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://xfantazy.com/favicon.ico",
+        "apiVersion": 1,
+        "fileHash": "sha256-fba2eb2fb84d0a351ee55ea76be16d3105cd6e09eaa986aed5c0df084314a05b"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/XVideoTube.cs3",
+        "status": 1,
+        "version": 13,
+        "name": "XVideoTube",
+        "internalName": "XVideoTube",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Videos, albums and models from x-video.tube - latest, paged listings and search",
+        "fileSize": 93831,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=x-video.tube&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-eeaef4f9f8b84394e81c1a384974468de841933a345d0976b3d2dc1170b09199"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/XXXTube.cs3",
+        "status": 1,
+        "version": 8,
+        "name": "XXXTube",
+        "internalName": "XXXTube",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Watch HD videos from X-X-X.tube \u2014 Featured, Latest, Top Rated, Most Popular and paginated search",
+        "fileSize": 70280,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://x-x-x.tube/favicon.ico",
+        "apiVersion": 1,
+        "fileHash": "sha256-d7d607fde91bb59790c01cb3433a22b328c1aac63acd77e86bfcbba4c2a8adc7"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Youperv.cs3",
+        "status": 1,
+        "version": 5,
+        "name": "Youperv",
+        "internalName": "Youperv",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Videos from youperv.com - latest, categories and search",
+        "fileSize": 61541,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=youperv.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-f7f4b7e67d739b545af401bbb7930590cfceb021be818f5e60ffa9b1760fa2f8"
+    }
+]

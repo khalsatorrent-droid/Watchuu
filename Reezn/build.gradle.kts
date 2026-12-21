@@ -1,5 +1,6 @@
 // use an integer for version numbers
 version = 2
+
 cloudstream {
     language = "en"
     description = "Movies and TV shows from Reezn (reezntvapp.com) - TMDB catalogue with multiple stream servers (VidRock, VidLink and embeds), subtitles and a Cloudflare bypass"

@@ -121,17 +121,6 @@ object ReeznSources {
         null
     }
 
-    private fun gcmEncrypt(value: String): String {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        val iv = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
-        cipher.init(
-            Cipher.ENCRYPT_MODE,
-            SecretKeySpec(hexBytes(VIDROCK_KEY), "AES"),
-            GCMParameterSpec(128, iv)
-        )
-        return b64UrlEncode(iv + cipher.doFinal(value.toByteArray()))
-    }
-
     private suspend fun vidrock(
         tmdbId: String,
         isMovie: Boolean,
@@ -140,10 +129,11 @@ object ReeznSources {
         callback: (ExtractorLink) -> Unit,
     ) {
         val origin = "https://vidrock.net"
-        val plain = if (isMovie) tmdbId else "${tmdbId}_${season ?: 1}_${episode ?: 1}"
-        val api = "$origin/api/${if (isMovie) "movie" else "tv"}/${gcmEncrypt(plain)}"
+        val embed = if (isMovie) "$origin/movie/$tmdbId" else "$origin/tv/$tmdbId/${season ?: 1}/${episode ?: 1}"
+        val api = if (isMovie) "$origin/api/movie/$tmdbId"
+        else "$origin/api/tv/$tmdbId/${season ?: 1}/${episode ?: 1}"
         dbg("VidRock GET $api")
-        val body = app.get(api, headers = headers("$origin/", mapOf("Origin" to origin)), timeout = 25L).text
+        val body = app.get(api, headers = headers(embed, mapOf("Origin" to origin)), timeout = 25L).text
         val json = JSONObject(body)
         for (server in json.keys()) {
             val o = json.optJSONObject(server) ?: continue

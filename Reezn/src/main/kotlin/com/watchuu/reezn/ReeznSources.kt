@@ -11,6 +11,7 @@ import com.lagradost.cloudstream3.utils.getQualityFromName
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import java.math.BigInteger
+import java.net.URLEncoder
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -18,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -39,6 +41,11 @@ object ReeznSources {
 
     private fun headers(referer: String, extra: Map<String, String> = emptyMap()): Map<String, String> =
         mapOf("User-Agent" to UA, "Referer" to referer) + extra
+
+    private fun JSONArray?.objects(): List<JSONObject> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { optJSONObject(it) }
+    }
 
     private fun qualityOf(res: Int?): Int = when {
         res == null || res <= 0 -> Qualities.Unknown.value
@@ -79,6 +86,8 @@ object ReeznSources {
             listOf(
                 async { safe { vidrock(tmdbId, isMovie, season, episode) { emit(it) } } },
                 async { safe { vidlink(tmdbId, isMovie, season, episode, subtitleCallback) { emit(it) } } },
+                async { safe { vixSrc(tmdbId, isMovie, season, episode) { emit(it) } } },
+                async { safe { twoEmbed(tmdbId, isMovie, season, episode, subtitleCallback) { emit(it) } } },
                 async { safe { embeds(tmdbId, isMovie, season, episode, subtitleCallback) { emit(it) } } },
             ).awaitAll()
         }
@@ -311,6 +320,136 @@ object ReeznSources {
         }
     }
 
+    // --------------------------------------------------------------------- VixSrc
+
+    private suspend fun vixSrc(
+        tmdbId: String,
+        isMovie: Boolean,
+        season: Int?,
+        episode: Int?,
+        callback: (ExtractorLink) -> Unit,
+    ) {
+        val origin = "https://vixsrc.to"
+        val api = if (isMovie) "$origin/api/movie/$tmdbId?lang=en"
+        else "$origin/api/tv/$tmdbId/${season ?: 1}/${episode ?: 1}?lang=en"
+        dbg("VixSrc GET $api")
+        val res = app.get(api, headers = headers(origin, mapOf("X-Requested-With" to "XMLHttpRequest")), timeout = 25L)
+        val src = JSONObject(res.text).optString("src").trimStart('/').ifBlank { return }
+        val embed = "$origin/$src"
+        val page = app.get(embed, headers = headers(origin), cookies = res.cookies, timeout = 25L)
+        val html = page.text
+        val playlist = html.substringAfter("window.masterPlaylist", "")
+        fun grab(key: String) = Regex("""['"]?$key['"]?\s*:\s*['"]([^'"]*)['"]""").find(playlist)?.groupValues?.get(1)
+        val token = grab("token") ?: return
+        val expires = grab("expires") ?: return
+        val videoId = Regex("""window\.video\s*=\s*\{.*?id:\s*['"]?([^,'"\s}]+)""", RegexOption.DOT_MATCHES_ALL)
+            .find(html)?.groupValues?.get(1)
+        val master = grab("url") ?: videoId?.let { "$origin/playlist/$it" } ?: return
+        val q = mutableListOf(
+            "token=${URLEncoder.encode(token, "UTF-8")}",
+            "expires=${URLEncoder.encode(expires, "UTF-8")}",
+            "lang=en",
+        )
+        if (html.contains("window.canPlayFHD = true")) q += "h=1"
+        val stream = master + (if (master.contains("?")) "&" else "?") + q.joinToString("&")
+        val cookie = (res.cookies + page.cookies).entries.joinToString("; ") { "${it.key}=${it.value}" }
+        dbg("VixSrc -> ${stream.take(100)}")
+        callback.invoke(
+            newExtractorLink("VixSrc", "VixSrc", stream, ExtractorLinkType.M3U8) {
+                this.referer = "$origin/"
+                this.quality = Qualities.P1080.value
+                this.headers = headers("$origin/", buildMap {
+                    put("Origin", origin)
+                    if (cookie.isNotBlank()) put("Cookie", cookie)
+                })
+            }
+        )
+    }
+
+    // --------------------------------------------------------------------- 2Embed
+
+    private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private suspend fun twoEmbed(
+        tmdbId: String,
+        isMovie: Boolean,
+        season: Int?,
+        episode: Int?,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ) {
+        val s = season ?: 1
+        val e = episode ?: 1
+        val player = "https://vidsrc.buzz"
+        val coords = if (isMovie) "movie/$tmdbId" else "tv/$tmdbId/$s/$e"
+        val embed = "$player/embed/$coords"
+        val outer = if (isMovie) "https://www.2embed.cc/embed/$tmdbId"
+        else "https://www.2embed.cc/embedtv/$tmdbId&s=$s&e=$e"
+        dbg("2Embed GET $embed")
+        val html = app.get(embed, headers = headers(outer), timeout = 25L).text
+        val m = Regex("""\bvar\s+Q\s*=\s*(\{[^\r\n]*\})\s*;""").find(html) ?: return
+        val cfg = runCatching { JSONObject(m.groupValues[1]) }.getOrNull() ?: return
+        val cfgId = cfg.optString("id")
+        val idOk = cfgId == tmdbId || cfgId.startsWith("tt")
+        if (cfg.optString("type") != (if (isMovie) "movie" else "tv") || !idOk) return
+        if (!isMovie && (cfg.optInt("s") != s || cfg.optInt("e") != e)) return
+        val token = cfg.optString("t").takeIf { it.isNotBlank() } ?: return
+
+        suspend fun api(q: String): JSONObject? {
+            val text = app.get("$player/pl/api.php?$q", headers = headers(embed), timeout = 25L).text
+            return runCatching { JSONObject(text) }.getOrNull()
+        }
+
+        var servers = cfg.optJSONObject("ssr")?.optJSONArray("servers").objects()
+        if (servers.isEmpty()) {
+            servers = api(
+                "a=sources&type=${enc(cfg.optString("type"))}&id=${enc(cfgId)}&s=${enc(cfg.optString("s").ifBlank { "0" })}" +
+                    "&e=${enc(cfg.optString("e").ifBlank { "0" })}&t=${enc(token)}"
+            )?.optJSONArray("servers").objects().orEmpty()
+        }
+        if (servers.isEmpty()) return
+        val refs = servers.map { it.optString("ref") }.filter { it.isNotBlank() && it.length <= 4096 }.distinct().take(6)
+        if (refs.isEmpty()) return
+
+        suspend fun norm(c: JSONObject?): ExtractorLink? {
+            if (c == null) return null
+            val raw = c.optString("url").takeIf { it.isNotBlank() } ?: return null
+            val type = c.optString("type").ifBlank { "hls" }
+            if (type !in setOf("hls", "mp4", "dash")) return null
+            val abs = try {
+                java.net.URL(java.net.URL("$player/pl/"), raw).toString()
+            } catch (_: Exception) {
+                return null
+            }
+            if (!abs.startsWith("http")) return null
+            val srv = servers.firstOrNull { it.optString("ref") == c.optString("ref") }
+            val label = "2Embed " + (srv?.optString("name") ?: "")
+            return newExtractorLink(
+                "2Embed", label.trim(), abs,
+                if (type == "mp4") ExtractorLinkType.VIDEO else ExtractorLinkType.M3U8
+            ) {
+                this.referer = "$player/"
+                this.quality = Qualities.Unknown.value
+                this.headers = headers(embed)
+            }
+        }
+
+        try {
+            val race = api("a=race&refs=${enc(refs.joinToString(","))}")
+            val cands = race?.optJSONArray("cands").objects().take(6).filter { it.optString("ref") in refs }
+                .sortedBy { refs.indexOf(it.optString("ref")) }
+            val out = cands.mapNotNull { norm(it) }
+            if (out.isNotEmpty()) {
+                out.forEach { callback.invoke(it) }
+                return
+            }
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (_: Exception) {
+        }
+        norm(api("a=play&ref=${enc(refs[0])}&t=${enc(token)}"))?.let { callback.invoke(it) }
+    }
+
     // ---------------------------------------------------------------------- embeds
 
     private suspend fun embeds(
@@ -324,24 +463,18 @@ object ReeznSources {
         val s = season ?: 1
         val e = episode ?: 1
         val urls = LinkedHashMap<String, String>()
-        urls["VidFast"] = if (isMovie) "https://vidfast.vc/movie/$tmdbId?autoPlay=true"
-        else "https://vidfast.vc/tv/$tmdbId/$s/$e?autoPlay=true"
-        urls["2Embed"] = if (isMovie) "https://www.2embed.cc/embed/$tmdbId"
-        else "https://www.2embed.cc/embedtv/$tmdbId&s=$s&e=$e"
-        urls["Xpass"] = if (isMovie) "https://play.xpass.top/e/movie/$tmdbId"
-        else "https://play.xpass.top/e/tv/$tmdbId/$s/$e"
-        urls["Moviepire"] = if (isMovie) "https://video.moviepire.co/embed/movie/$tmdbId"
-        else "https://video.moviepire.co/embed/tv/$tmdbId/$s/$e"
-        urls["Vidlux"] = if (isMovie) "https://vidlux.xyz/embed/movie/$tmdbId"
-        else "https://vidlux.xyz/embed/tv/$tmdbId/$s/$e"
-        urls["111Movies"] = if (isMovie) "https://111movies.net/movie/$tmdbId"
-        else "https://111movies.net/tv/$tmdbId/$s/$e"
         urls["Vidsrc"] = if (isMovie) "https://vidsrc.sh/embed/movie/$tmdbId"
         else "https://vidsrc.sh/embed/tv/$tmdbId/$s-$e"
-        urls["Stellar"] = if (isMovie) "https://stellar.rip/en/watch/embed/movie/$tmdbId"
-        else "https://stellar.rip/en/watch/embed/tv/$tmdbId/$s/$e"
+        urls["Moviepire"] = if (isMovie) "https://video.moviepire.co/embed/movie/$tmdbId"
+        else "https://video.moviepire.co/embed/tv/$tmdbId/$s/$e"
         urls["VidNest"] = if (isMovie) "https://vidnest.fun/movie/$tmdbId"
         else "https://vidnest.fun/tv/$tmdbId/$s/$e"
+        urls["Vidlux"] = if (isMovie) "https://vidlux.xyz/embed/movie/$tmdbId"
+        else "https://vidlux.xyz/embed/tv/$tmdbId/$s/$e"
+        urls["Vidstuck"] = if (isMovie) "https://vidstuck.xyz/embed/movie/$tmdbId"
+        else "https://vidstuck.xyz/embed/tv/$tmdbId/$s/$e"
+        urls["Vidzee"] = if (isMovie) "https://player.vidzee.wtf/movie/$tmdbId"
+        else "https://player.vidzee.wtf/tv/$tmdbId/$s/$e"
 
         for ((label, embed) in urls) {
             try {

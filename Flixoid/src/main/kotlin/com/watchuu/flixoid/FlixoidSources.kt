@@ -78,6 +78,7 @@ object FlixoidSources {
             listOf(
                 async { safe { vidrock(tmdbId, isMovie, season, episode) { emit(it) } } },
                 async { safe { vidlink(tmdbId, isMovie, season, episode, subtitleCallback) { emit(it) } } },
+                async { safe { primeSrc(tmdbId, isMovie, season, episode, subtitleCallback) { emit(it) } } },
                 async { safe { embeds(tmdbId, isMovie, season, episode, imdb, subtitleCallback) { emit(it) } } },
             ).awaitAll()
         }
@@ -309,6 +310,49 @@ object FlixoidSources {
         }
     }
 
+    // ------------------------------------------------------------------- PrimeSrc
+
+    private suspend fun primeSrc(
+        tmdbId: String,
+        isMovie: Boolean,
+        season: Int?,
+        episode: Int?,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ) {
+        val api = "https://primesrc.me/api/v1"
+        val list = if (isMovie) "$api/s?tmdb=$tmdbId&type=movie"
+        else "$api/s?tmdb=$tmdbId&season=${season ?: 1}&episode=${episode ?: 1}&type=tv"
+        dbg("PrimeSrc GET $list")
+        val body = app.get(list, headers = headers("https://primesrc.me/"), timeout = 25L).text
+        val servers = runCatching { JSONObject(body).optJSONArray("servers") }.getOrNull() ?: return
+        val linkHeaders = headers(
+            "https://primesrc.me/",
+            mapOf(
+                "Accept" to "application/json, text/plain, */*",
+                "Origin" to "https://primesrc.me",
+                "X-Requested-With" to "XMLHttpRequest",
+            )
+        )
+        for (i in 0 until servers.length()) {
+            val key = servers.optJSONObject(i)?.optString("key")?.takeIf { it.isNotBlank() } ?: continue
+            try {
+                var link = runCatching {
+                    JSONObject(app.get("$api/l?key=$key", headers = linkHeaders, timeout = 25L).text).optString("link")
+                }.getOrDefault("")
+                if (!link.startsWith("http")) continue
+                if ((link.contains("mixdrop") || link.contains("mxdrop")) && link.contains("/f/")) {
+                    link = link.replace("/f/", "/e/")
+                }
+                dbg("PrimeSrc $key -> ${link.take(100)}")
+                loadExtractor(link, "https://primesrc.me/", subtitleCallback, callback)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     // ---------------------------------------------------------------------- embeds
 
     private suspend fun embeds(
@@ -329,16 +373,9 @@ object FlixoidSources {
         else "https://www.2embed.cc/embedtv/$tmdbId&s=$s&e=$e"
         urls["Xpass"] = if (isMovie) "https://play.xpass.top/e/movie/$tmdbId"
         else "https://play.xpass.top/e/tv/$tmdbId/$s/$e"
-        urls["Moviepire"] = if (isMovie) "https://video.moviepire.co/embed/movie/$tmdbId"
-        else "https://video.moviepire.co/embed/tv/$tmdbId/$s/$e"
-        urls["Vidlux"] = if (isMovie) "https://vidlux.xyz/embed/movie/$tmdbId"
-        else "https://vidlux.xyz/embed/tv/$tmdbId/$s/$e"
         urls["111Movies"] = if (isMovie) "https://111movies.net/movie/$tmdbId"
         else "https://111movies.net/tv/$tmdbId/$s/$e"
-        urls["Vidsrc"] = if (isMovie) "https://vidsrc.sh/embed/movie/$tmdbId"
-        else "https://vidsrc.sh/embed/tv/$tmdbId/$s-$e"
-        urls["Stellar"] = if (isMovie) "https://stellar.rip/en/watch/embed/movie/$tmdbId"
-        else "https://stellar.rip/en/watch/embed/tv/$tmdbId/$s/$e"
+        urls["Superman"] = "https://embed.smashystream.com/playere.php?tmdb=$tmdbId"
         urls["VsEmbed"] = if (isMovie) "https://vsembed.ru/embed/movie?tmdb=$tmdbId"
         else "https://vsembed.ru/embed/tv?tmdb=$tmdbId&season=$s&episode=$e"
         if (imdb.startsWith("tt")) {

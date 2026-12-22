@@ -1,8 +1,8 @@
-version = 7
+version = 8
 
 cloudstream {
     language = "hi"
-    description = "Short-form vertical drama episodes from Story TV (storytv.asia) - Hindi shows, all episodes including premium unlocked"
+    description = "Short-form vertical drama episodes from Story TV (storytv.asia) - Hindi shows, every episode the backend serves"
     authors = listOf("khalsatorrent-droid")
 
     status = 1

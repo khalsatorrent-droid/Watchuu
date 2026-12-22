@@ -227,29 +227,38 @@ class StoryTvProvider : MainAPI() {
 
     /**
      * Fetch a fresh signed HLS URL for one episode. The metadata endpoint returns a
-     * sliding window of 5 episodes starting at (cursor - 1); the first cursor that
-     * contains the requested index wins.
+     * sliding window of episodes around the cursor; the first cursor that contains
+     * the requested index wins.
+     *
+     * Some shows answer 1001 ("This Drama is not available") for every cursor (the
+     * backend marks them premium/region-locked for guests), so a failed cursor must
+     * not stop the remaining attempts.
      */
     private suspend fun fetchEpisodeUrl(showId: String, index: Int): String? {
-        for (cursor in listOf(index + 1, index, index + 2).filter { it > 0 }.distinct()) {
+        val cursors = listOf(index + 1, index, index + 2, index - 1, index + 3)
+        var lastError = ""
+        for (cursor in cursors.filter { it > 0 }.distinct()) {
             try {
                 val json = JSONObject(apiGet("/feedservice/v1/episode/metadata/$showId?cursor=$cursor&dir=next"))
-                if (json.optInt("code", -1) != 200) {
-                    dbg("metadata unavailable: ${json.optString("message")} (code ${json.optInt("code")})")
-                    return null
+                val code = json.optInt("code", -1)
+                if (code != 200) {
+                    lastError = "${json.optString("message")} (code $code)"
+                    continue
                 }
                 val content = json.optJSONObject("data")?.optJSONArray("content") ?: continue
                 for (i in 0 until content.length()) {
                     val item = content.optJSONObject(i) ?: continue
                     if (item.optInt("index", -1) == index) {
-                        return item.optString("epsUrl").ifBlank { null }
+                        val url = item.optString("epsUrl").ifBlank { null }
+                        if (url != null) return url
                     }
                 }
             } catch (e: Throwable) {
-                dbg("metadata request failed: ${e.message}")
-                return null
+                lastError = e.message ?: e.javaClass.simpleName
+                dbg("metadata request failed: $lastError")
             }
         }
+        if (lastError.isNotBlank()) dbg("metadata unavailable: $lastError")
         return null
     }
 
@@ -284,12 +293,17 @@ class StoryTvProvider : MainAPI() {
 
         // First episode fallback: the show payload always carries a signed URL for episode 1.
         if (epsUrl.isNullOrBlank() && index == 1) {
-            try {
-                val show = JSONObject(apiGet("/feedservice/v1/show/$showId")).optJSONObject("data")
-                epsUrl = show?.optString("epUrl")?.ifBlank { null }
-                if (epsUrl != null) dbg("using show epUrl fallback for episode 1")
-            } catch (e: Throwable) {
-                dbg("show fallback failed: ${e.message}")
+            for (path in listOf("/feedservice/v1/show/$showId", "/feedservice/v1/showInfo/$showId")) {
+                try {
+                    val show = JSONObject(apiGet(path)).optJSONObject("data")
+                    epsUrl = show?.optString("epUrl")?.ifBlank { null }
+                    if (epsUrl != null) {
+                        dbg("using $path epUrl fallback for episode 1")
+                        break
+                    }
+                } catch (e: Throwable) {
+                    dbg("show fallback $path failed: ${e.message}")
+                }
             }
         }
 

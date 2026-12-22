@@ -17,11 +17,14 @@ import java.util.UUID
  *
  * Auth: Firebase anonymous sign-in → idToken used as Bearer.
  * Catalogue: /explore returns a flat JSON array of shows.
- * Video: BytePlus VOD — the API returns fetchedVideoModel with stream URLs.
+ * Video: BytePlus VOD - the API returns fetchedVideoModel with stream URLs for
+ * playable episodes.
  *
- * The "loophole": the API returns video data for ALL episodes including
- * locked ones. The lock is enforced client-side only. This extension
- * ignores the locked flag and parses stream URLs from fetchedVideoModel.
+ * The old "loophole" (the API returned video data for every episode and only the
+ * client enforced the lock) is gone: the backend now withholds video URLs for
+ * locked reels. The v2 show/sequence endpoints still hand out signed URLs for the
+ * free window (the first episodes of every show), so playback prefers those when
+ * the v1 data has no stream.
  */
 class DashreelsProvider : MainAPI() {
     override var mainUrl = "https://lb.dashtoon.ai"
@@ -881,6 +884,64 @@ class DashreelsProvider : MainAPI() {
         return count
     }
 
+    /**
+     * Pull signed stream URLs from the v2 sequence endpoint. The v2 API treats the
+     * first episodes of a show as free (v1 marks them locked), so this is the best
+     * unauthenticated source for those episodes.
+     */
+    private suspend fun loadFromV2Sequence(
+        showId: String, seq: Int,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit
+    ): Int {
+        try {
+            val resp = apiGet("/reels/api/v2/reels/show/$showId/sequence/$seq")
+            val obj = try {
+                JSONObject(resp)
+            } catch (_: Throwable) {
+                dbg("v2 sequence $seq: not a JSON object: ${resp.take(120)}")
+                return 0
+            }
+            var count = 0
+            val seen = HashSet<String>()
+
+            fun emit(url: String, quality: Int) {
+                if (url.isBlank() || !url.startsWith("http") || !seen.add(url)) return
+                val type = if (url.contains(".m3u8", true)) ExtractorLinkType.M3U8
+                    else ExtractorLinkType.VIDEO
+                callback.invoke(
+                    newExtractorLink("Dashreels",
+                        "Dashreels - " + (if (quality > 0) "${quality}p" else "v2"),
+                        url, type) {
+                        this.quality = if (quality > 0) quality else Qualities.Unknown.value
+                        this.referer = ""
+                    }
+                )
+                count++
+            }
+
+            val links = obj.optJSONObject("videoLinksMap")
+            if (links != null) {
+                val keys = links.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val quality = key.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+                    emit(links.optString(key), quality)
+                }
+            }
+            emit(obj.optString("videoUrl"), 0)
+
+            val sub = obj.optString("subtitleUrl")
+            if (sub.startsWith("http")) subtitleCallback.invoke(SubtitleFile("English", sub))
+
+            dbg("v2 sequence $seq: $count link(s)")
+            return count
+        } catch (e: Throwable) {
+            dbg("v2 sequence $seq failed: ${e.message}")
+            return 0
+        }
+    }
+
     override suspend fun loadLinks(
         data: String,
         isCasting: Boolean,
@@ -1019,6 +1080,12 @@ class DashreelsProvider : MainAPI() {
             } catch (e: Throwable) {
                 dbg("Re-fetch error: ${e.message}")
             }
+        }
+
+        // 5. Fallback: v2 sequence endpoint (free window has signed URLs)
+        if (found == 0 && showId.isNotBlank() && seq > 0) {
+            dbg("Trying v2 sequence endpoint for show=$showId seq=$seq")
+            found += loadFromV2Sequence(showId, seq, subtitleCallback, callback)
         }
 
         val report = if (found > 0) "OK: $found link(s) for show=$showId ep=$seq"

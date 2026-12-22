@@ -905,7 +905,7 @@ class DashreelsProvider : MainAPI() {
             var count = 0
             val seen = HashSet<String>()
 
-            fun emit(url: String, quality: Int) {
+            suspend fun emit(url: String, quality: Int) {
                 if (url.isBlank() || !url.startsWith("http") || !seen.add(url)) return
                 val type = if (url.contains(".m3u8", true)) ExtractorLinkType.M3U8
                     else ExtractorLinkType.VIDEO

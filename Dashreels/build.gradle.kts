@@ -1,4 +1,4 @@
-﻿version = 10
+﻿version = 16
 
 cloudstream {
     language = "hi"

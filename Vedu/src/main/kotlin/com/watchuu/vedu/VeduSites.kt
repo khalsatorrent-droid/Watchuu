@@ -337,7 +337,7 @@ object VeduSites {
 
     private fun bloggerSources(body: String): List<Pair<String, Int>> {
         val heights = mapOf(18 to 360, 22 to 720, 37 to 1080)
-        for (line in body.replace(Regex("^\\)]}'\\s*"), "").split("\n")) {
+        for (line in body.replace(Regex("^\\)]\\}'\\s*"), "").split("\n")) {
             if (!line.trim().startsWith("[")) continue
             val frame = safe { JSONArray(line) } ?: continue
             for (i in 0 until frame.length()) {

@@ -352,7 +352,7 @@ class PornxdayProvider : MainAPI() {
      */
     private fun unpackJs(source: String): String {
         val match = Regex(
-            """eval\(function\(p,a,c,k,e,d\)\{.*?}\('(.*?)',(\d+),(\d+),'(.*?)'\.split\('\|'\)""",
+            """eval\(function\(p,a,c,k,e,d\)\{.*?\}\('(.*?)',(\d+),(\d+),'(.*?)'\.split\('\|'\)""",
             RegexOption.DOT_MATCHES_ALL
         ).find(source) ?: return source
 

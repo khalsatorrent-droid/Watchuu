@@ -42,12 +42,10 @@ import java.util.concurrent.ConcurrentHashMap
  * The ids turn on CloudStream's tracking/sync (AniList, MAL, Simkl) and let [WatchuuLinks] add
  * English subtitles from OpenSubtitles.
  */
-object WatchuuMeta {
+internal object MetaImpl {
     private const val TAG = "WatchuuMeta"
     private const val CINEMETA = "https://v3-cinemeta.strem.io"
     private const val OPENSUBS = "https://opensubtitles-v3.strem.io"
-
-    data class SubKey(val imdb: String, val season: Int?, val episode: Int?)
 
     private val subKeys = ConcurrentHashMap<String, SubKey>()
     private val lookupCache = ConcurrentHashMap<String, String>() // key -> id ("" = no match)
@@ -78,7 +76,7 @@ object WatchuuMeta {
 
     // ------------------------------------------------------------------ titles
 
-    private val BRACKETS = Regex("\\[[^\\]]*]|\\([^)]*\\)|\\{[^}]*}")
+    private val BRACKETS = Regex("\\[[^\\]]*\\]|\\([^)]*\\)|\\{[^}]*\\}")
     private val YEAR = Regex("(?<!\\d)(19[3-9]\\d|20[0-4]\\d)(?!\\d)")
     private val NOISE = Regex(
         "(?i)(?<![a-z0-9])(" +
@@ -356,5 +354,40 @@ object WatchuuMeta {
     private fun JSONArray?.strings(): List<String> {
         if (this == null) return emptyList()
         return (0 until length()).mapNotNull { optString(it).trim().ifBlank { null } }
+    }
+}
+
+data class SubKey(val imdb: String, val season: Int?, val episode: Int?)
+
+/**
+ * What the extensions call. Metadata and subtitles are extras: whatever goes wrong in [MetaImpl]
+ * (including failing to load at all) the title page and the links must still work, so every
+ * failure ends here.
+ */
+object WatchuuMeta {
+    suspend fun enrich(resp: LoadResponse): LoadResponse {
+        try {
+            MetaImpl.enrich(resp)
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            Log.w("WatchuuMeta", "metadata skipped: $e")
+        }
+        return resp
+    }
+
+    fun subtitleKey(data: String): SubKey? = try {
+        MetaImpl.subtitleKey(data)
+    } catch (e: Throwable) {
+        Log.w("WatchuuMeta", "subtitles skipped: $e")
+        null
+    }
+
+    suspend fun loadSubtitles(key: SubKey, subtitleCallback: (SubtitleFile) -> Unit) {
+        try {
+            MetaImpl.loadSubtitles(key, subtitleCallback)
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            Log.w("WatchuuMeta", "subtitles failed: $e")
+        }
     }
 }

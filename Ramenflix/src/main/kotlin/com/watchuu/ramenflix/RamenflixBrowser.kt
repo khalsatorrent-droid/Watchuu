@@ -272,7 +272,7 @@ object RamenflixBrowser {
                 try { CookieManager.getInstance().flush() } catch (_: Throwable) {}
                 return@withLock true
             }
-            com.watchuu.common.WatchuuCf.nudge(webView)
+            com.watchuu.common.WatchuuCf.nudge(hidden)
             delay(700L)
         }
         withContext(Dispatchers.Main) { destroyHidden() }

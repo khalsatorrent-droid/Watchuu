@@ -225,14 +225,20 @@ internal object MetaImpl {
             if (resp.backgroundPosterUrl.isNullOrBlank()) media.optString("bannerImage").ifBlank { null }?.let { resp.backgroundPosterUrl = it }
         }
 
+        // An anime movie has no episodes; ani.zip is still fetched for the IMDb mapping, which
+        // tracking and the English subtitles rely on.
+        val eps = episodesOf(resp)
+        if (resp.type == TvType.AnimeMovie) {
+            if (resp.getImdbId() == null) {
+                val zip = getJson("https://api.ani.zip/mappings?anilist_id=$anilist") ?: return
+                zip.optJSONObject("mappings")?.optString("imdb_id")?.takeIf { it.startsWith("tt") }?.let { resp.addImdbId(it) }
+            }
+            return
+        }
         // Episode titles, synopses and thumbnails from ani.zip (only for single-season listings,
         // because an AniList entry is one season).
-        val eps = episodesOf(resp)
         if (eps.isEmpty() || eps.mapNotNull { it.season }.distinct().size > 1) return
         val zip = getJson("https://api.ani.zip/mappings?anilist_id=$anilist") ?: return
-        if (resp.getImdbId() == null && resp.type == TvType.AnimeMovie) {
-            zip.optJSONObject("mappings")?.optString("imdb_id")?.takeIf { it.startsWith("tt") }?.let { resp.addImdbId(it) }
-        }
         val list = zip.optJSONObject("episodes") ?: return
         eps.forEach { ep ->
             val e = list.optJSONObject((ep.episode ?: return@forEach).toString()) ?: return@forEach

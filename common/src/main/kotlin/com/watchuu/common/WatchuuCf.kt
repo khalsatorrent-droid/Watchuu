@@ -195,7 +195,7 @@ object WatchuuCf {
             val hCss = (maxY - minY + 1) * 2 / scale
             if (wCss !in 70f..220f || hCss !in 8f..34f) return null
             val textLeft = minX * 2f
-            val centerY = (minY + maxY + 1).toFloat()
+            val centerY = (minY + maxY + 1) * 2f
             return (textLeft - 19.5f * scale) to centerY
         } catch (e: Throwable) {
             Log.d(TAG, "screen read failed: ${e.message}")
@@ -222,8 +222,14 @@ object WatchuuCf {
         }
 
         private fun tick() {
-            if (stopped || userActed || tries >= 25 || !wv.isAttachedToWindow) return
-            if (runCatching { done() }.getOrDefault(true)) return
+            if (stopped || userActed || tries >= 25 || !wv.isAttachedToWindow) {
+                stop()
+                return
+            }
+            if (runCatching { done() }.getOrDefault(true)) {
+                stop()
+                return
+            }
             tries++
             tapOnce(wv) { pressed ->
                 // After a press Cloudflare verifies for a few seconds; only press again if it stays.
@@ -233,6 +239,8 @@ object WatchuuCf {
 
         fun stop() {
             stopped = true
+            // drop the map's strong reference so the solver WebView can be collected
+            active.remove(wv)
         }
 
         internal fun userTookOver() {

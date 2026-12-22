@@ -49,7 +49,8 @@ object WatchuuLinks {
 
         fun deliver(link: ExtractorLink) {
             // the same address with other headers is a different source, so both stay
-            if (!seen.add(link.url + "|" + link.referer + "|" + link.headers)) return
+            val headers = link.headers.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }
+            if (!seen.add(link.url + "|" + link.referer + "|" + headers)) return
             emitted.incrementAndGet()
             try {
                 callback(link)
@@ -88,7 +89,10 @@ object WatchuuLinks {
         }
         synchronized(jobs) { jobs.toList() }.joinAll()
 
-        if (emitted.get() > 0) return@coroutineScope true
+        if (emitted.get() > 0) {
+            if (error != null) Log.w(TAG, "provider failed after ${emitted.get()} link(s): ${error.message}")
+            return@coroutineScope true
+        }
         if (error != null) throw error
         result
     }

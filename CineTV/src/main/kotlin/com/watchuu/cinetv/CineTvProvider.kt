@@ -505,7 +505,10 @@ class CineTvProvider : MainAPI() {
         return null
     }
 
-    override suspend fun load(url: String): LoadResponse? {
+    override suspend fun load(url: String): com.lagradost.cloudstream3.LoadResponse? =
+        loadRaw(url)?.let { com.watchuu.common.WatchuuMeta.enrich(it) }
+
+    private suspend fun loadRaw(url: String): LoadResponse? {
         val vodId = url.substringBefore("?").trimEnd('/').substringAfterLast("/").toLongOrNull() ?: return null
         dbg("load vod=$vodId url=$url")
         val info = try {
@@ -667,6 +670,16 @@ class CineTvProvider : MainAPI() {
     }
 
     override suspend fun loadLinks(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit
+    ): Boolean =
+        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { __cb ->
+            loadLinksRaw(data, isCasting, subtitleCallback, __cb)
+        }
+
+    private suspend fun loadLinksRaw(
         data: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,

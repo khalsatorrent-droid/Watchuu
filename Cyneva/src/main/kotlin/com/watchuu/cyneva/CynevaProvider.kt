@@ -218,7 +218,10 @@ class CynevaProvider : MainAPI() {
         return false
     }
 
-    override suspend fun load(url: String): LoadResponse? {
+    override suspend fun load(url: String): com.lagradost.cloudstream3.LoadResponse? =
+        loadRaw(url)?.let { com.watchuu.common.WatchuuMeta.enrich(it) }
+
+    private suspend fun loadRaw(url: String): LoadResponse? {
         val (type, id) = idFromUrl(url) ?: return null
         dbg("load $type/$id")
         val t = apiGet("/api/v1/titles/$type/$id")
@@ -346,6 +349,16 @@ class CynevaProvider : MainAPI() {
     }
 
     override suspend fun loadLinks(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ): Boolean =
+        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { __cb ->
+            loadLinksRaw(data, isCasting, subtitleCallback, __cb)
+        }
+
+    private suspend fun loadLinksRaw(
         data: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,

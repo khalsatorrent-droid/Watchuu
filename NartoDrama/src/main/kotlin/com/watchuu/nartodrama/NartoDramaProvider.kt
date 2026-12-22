@@ -213,7 +213,10 @@ class NartoDramaProvider : MainAPI() {
 
     // ---------------------------------------------------------------- load
 
-    override suspend fun load(url: String): LoadResponse? {
+    override suspend fun load(url: String): com.lagradost.cloudstream3.LoadResponse? =
+        loadRaw(url)?.let { com.watchuu.common.WatchuuMeta.enrich(it) }
+
+    private suspend fun loadRaw(url: String): LoadResponse? {
         // provider rows link to /search/import?... which redirects to the drama's page
         val (html, finalUrl) = fetch(url)
         val doc = Jsoup.parse(html, finalUrl)
@@ -320,6 +323,16 @@ class NartoDramaProvider : MainAPI() {
     // ---------------------------------------------------------------- links
 
     override suspend fun loadLinks(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit
+    ): Boolean =
+        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { __cb ->
+            loadLinksRaw(data, isCasting, subtitleCallback, __cb)
+        }
+
+    private suspend fun loadLinksRaw(
         data: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,

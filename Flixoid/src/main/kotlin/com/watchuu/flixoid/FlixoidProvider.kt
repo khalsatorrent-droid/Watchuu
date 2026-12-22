@@ -1,6 +1,7 @@
 package com.watchuu.flixoid
 
 import com.lagradost.cloudstream3.*
+import com.lagradost.cloudstream3.LoadResponse.Companion.addImdbId
 import com.lagradost.cloudstream3.network.CloudflareKiller
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.newExtractorLink
@@ -115,7 +116,10 @@ class FlixoidProvider : MainAPI() {
         return out
     }
 
-    override suspend fun load(url: String): LoadResponse? {
+    override suspend fun load(url: String): com.lagradost.cloudstream3.LoadResponse? =
+        loadRaw(url)?.let { com.watchuu.common.WatchuuMeta.enrich(it) }
+
+    private suspend fun loadRaw(url: String): LoadResponse? {
         val isTv = url.contains("/tv/")
         val type = if (isTv) "tv" else "movie"
         val id = url.substringAfterLast('/').substringBefore('?').filter { it.isDigit() }
@@ -160,6 +164,7 @@ class FlixoidProvider : MainAPI() {
         if (!isTv) {
             return newMovieLoadResponse(title, url, TvType.Movie, payload(null, null)) {
                 this.posterUrl = poster(o.optString("poster_path"))
+                addImdbId(imdb?.takeIf { it.startsWith("tt") })
                 this.backgroundPosterUrl = poster(o.optString("backdrop_path"))
                 this.plot = plot
                 this.year = year.toIntOrNull()
@@ -202,6 +207,7 @@ class FlixoidProvider : MainAPI() {
 
         return newTvSeriesLoadResponse(title, url, TvType.TvSeries, episodes) {
             this.posterUrl = poster(o.optString("poster_path"))
+            addImdbId(imdb?.takeIf { it.startsWith("tt") })
             this.backgroundPosterUrl = poster(o.optString("backdrop_path"))
             this.plot = plot
             this.year = year.toIntOrNull()
@@ -210,6 +216,16 @@ class FlixoidProvider : MainAPI() {
     }
 
     override suspend fun loadLinks(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit
+    ): Boolean =
+        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { __cb ->
+            loadLinksRaw(data, isCasting, subtitleCallback, __cb)
+        }
+
+    private suspend fun loadLinksRaw(
         data: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,

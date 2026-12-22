@@ -164,6 +164,16 @@ class TadkaXProvider : MainAPI() {
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
+    ): Boolean =
+        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { __cb ->
+            loadLinksRaw(data, isCasting, subtitleCallback, __cb)
+        }
+
+    private suspend fun loadLinksRaw(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit
     ): Boolean {
         val id = Regex("/watch/(\\d+)").find(data)?.groupValues?.get(1)?.toIntOrNull() ?: return false
         val root = TadkaXApi.get("post", mapOf("id" to id.toString())) ?: return false

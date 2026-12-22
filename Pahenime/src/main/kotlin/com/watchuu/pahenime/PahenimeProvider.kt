@@ -10,6 +10,7 @@ import com.lagradost.cloudstream3.Score
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.amap
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mainPageOf
 import com.lagradost.cloudstream3.network.CloudflareKiller
@@ -151,7 +152,10 @@ class PahenimeProvider : MainAPI() {
 
     // ---------------------------------------------------------------- details
 
-    override suspend fun load(url: String): LoadResponse? {
+    override suspend fun load(url: String): com.lagradost.cloudstream3.LoadResponse? =
+        loadRaw(url)?.let { com.watchuu.common.WatchuuMeta.enrich(it) }
+
+    private suspend fun loadRaw(url: String): LoadResponse? {
         val id = url.substringAfter("id=", "").substringBefore("&").trim()
         if (id.isBlank()) return null
         if (Regex("^[0-9a-f]{64}$").matches(id)) return loadEpisode(id, url)
@@ -169,7 +173,9 @@ class PahenimeProvider : MainAPI() {
             val epId = e.optString("id").ifBlank { continue }
             val no = e.optString("episode_number").toIntOrNull() ?: (i + 1)
             val ep = newEpisode(epId, fix = false)
-            ep.name = "Episode $no" + (if (e.optBoolean("is_dual_audio")) " (Dub)" else "")
+            // Plain name so the real episode title can be filled in from ani.zip; dual-audio
+            // episodes show a Japanese and an English link instead of a "(Dub)" suffix.
+            ep.name = "Episode $no"
             ep.episode = no
             ep.season = 1
             ep.posterUrl = e.optString("thumbnail").ifBlank { null }
@@ -217,6 +223,16 @@ class PahenimeProvider : MainAPI() {
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
+    ): Boolean =
+        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { __cb ->
+            loadLinksRaw(data, isCasting, subtitleCallback, __cb)
+        }
+
+    private suspend fun loadLinksRaw(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
     ): Boolean {
         val epId = data.trim()
         if (epId.isBlank()) return false
@@ -231,12 +247,29 @@ class PahenimeProvider : MainAPI() {
         }
         if (qualities.isEmpty()) qualities.addAll(listOf("1080p", "720p", "480p"))
 
-        var emitted = 0
-        for (quality in qualities) {
+        // Audio tracks: the site's player offers one per language on dual-audio episodes. The key
+        // name is not documented, so read whichever array is present; fall back to track 0.
+        val audios = ArrayList<Pair<Int, String>>()
+        val audioArr = listOf("audioTracks", "audio_tracks", "audios", "audio", "tracks")
+            .firstNotNullOfOrNull { meta.optJSONArray(it) }
+        if (audioArr != null) for (i in 0 until audioArr.length()) {
+            when (val a = audioArr.opt(i)) {
+                is JSONObject -> audios += a.optInt("index", i) to
+                    a.optString("label").ifBlank { a.optString("name") }
+                        .ifBlank { a.optString("language") }.ifBlank { a.optString("lang") }
+                is String -> audios += i to a
+                else -> audios += i to ""
+            }
+        }
+        if (audios.isEmpty()) audios += 0 to ""
+        dbg("audio tracks: ${audios.joinToString { "${it.first}=${it.second}" }}")
+
+        val jobs = qualities.flatMap { q -> audios.mapIndexed { n, a -> Triple(q, a, n) } }
+        val emitted = jobs.amap { (quality, audio, n) ->
             try {
                 val body = JSONObject()
                     .put("quality", quality)
-                    .put("audioIndex", 0)
+                    .put("audioIndex", audio.first)
                     .put("serverUrl", serverUrl)
                 val res = app.post(
                     "$SITE/stream/start/$epId",
@@ -246,20 +279,22 @@ class PahenimeProvider : MainAPI() {
                     interceptor = cf,
                 )
                 val streamUrl = JSONObject(res.text).optString("streamUrl")
-                if (streamUrl.isBlank()) continue
+                if (streamUrl.isBlank()) return@amap 0
                 val local = PahenimeProxy.playlist(streamUrl)
+                val audioLabel = if (audios.size > 1) " · " + audio.second.ifBlank { "Audio ${n + 1}" } else ""
                 callback.invoke(
-                    newExtractorLink(name, "$name $quality", local, ExtractorLinkType.M3U8) {
+                    newExtractorLink(name, "$name $quality$audioLabel", local, ExtractorLinkType.M3U8) {
                         this.quality = qOf(quality)
                         this.referer = "$SITE/"
                         this.headers = mapOf("Referer" to "$SITE/", "User-Agent" to UA)
                     }
                 )
-                emitted++
+                1
             } catch (e: Throwable) {
-                dbg("stream $quality failed: ${e.message}")
+                dbg("stream $quality/audio ${audio.first} failed: ${e.message}")
+                0
             }
-        }
+        }.sum()
         dbg("loadLinks emitted=$emitted")
         if (emitted == 0) throw ErrorLoadingException("Pahenime: no stream available for this episode")
         return true

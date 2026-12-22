@@ -1,6 +1,7 @@
 package com.watchuu.netout
 
 import com.lagradost.cloudstream3.*
+import com.lagradost.cloudstream3.LoadResponse.Companion.addImdbId
 import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.lagradost.cloudstream3.utils.*
 import java.net.URI
@@ -134,7 +135,10 @@ class NetoutProvider : MainAPI() {
 
     // ── Detail ─────────────────────────────────────────────────────────────────
 
-    override suspend fun load(url: String): LoadResponse? {
+    override suspend fun load(url: String): com.lagradost.cloudstream3.LoadResponse? =
+        loadRaw(url)?.let { com.watchuu.common.WatchuuMeta.enrich(it) }
+
+    private suspend fun loadRaw(url: String): LoadResponse? {
         val m = Regex("""/(movie|tv)/(\d+)""").find(url) ?: return null
         val type = m.groupValues[1]
         val id = m.groupValues[2].toInt()
@@ -200,6 +204,7 @@ class NetoutProvider : MainAPI() {
             val isAnime = o.optString("original_language") == "ja" && tags.any { it.equals("Animation", true) }
             return newTvSeriesLoadResponse(title, url, if (isAnime) TvType.Anime else TvType.TvSeries, episodes) {
                 this.posterUrl = poster
+                addImdbId(imdbTv?.takeIf { it.startsWith("tt") })
                 this.backgroundPosterUrl = backdrop
                 this.year = year
                 this.plot = plot
@@ -213,6 +218,7 @@ class NetoutProvider : MainAPI() {
 
         return newMovieLoadResponse(title, url, TvType.Movie, "movie|$id|0|0|${imdb ?: ""}") {
             this.posterUrl = poster
+            addImdbId(imdb?.takeIf { it.startsWith("tt") })
             this.backgroundPosterUrl = backdrop
             this.year = year
             this.plot = plot
@@ -259,6 +265,16 @@ class NetoutProvider : MainAPI() {
     }
 
     override suspend fun loadLinks(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit
+    ): Boolean =
+        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { __cb ->
+            loadLinksRaw(data, isCasting, subtitleCallback, __cb)
+        }
+
+    private suspend fun loadLinksRaw(
         data: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,

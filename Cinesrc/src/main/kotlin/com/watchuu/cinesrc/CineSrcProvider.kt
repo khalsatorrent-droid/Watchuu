@@ -125,7 +125,10 @@ class CineSrcProvider : MainAPI() {
         return m.groupValues[1] to (m.groupValues[2].toIntOrNull() ?: return null)
     }
 
-    override suspend fun load(url: String): LoadResponse? {
+    override suspend fun load(url: String): com.lagradost.cloudstream3.LoadResponse? =
+        loadRaw(url)?.let { com.watchuu.common.WatchuuMeta.enrich(it) }
+
+    private suspend fun loadRaw(url: String): LoadResponse? {
         val (mediaType, id) = parts(url) ?: return null
         val o = tmdb("/$mediaType/$id") ?: return null
 
@@ -195,6 +198,16 @@ class CineSrcProvider : MainAPI() {
     // ── Streams ────────────────────────────────────────────────────────────────
 
     override suspend fun loadLinks(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit
+    ): Boolean =
+        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { __cb ->
+            loadLinksRaw(data, isCasting, subtitleCallback, __cb)
+        }
+
+    private suspend fun loadLinksRaw(
         data: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,

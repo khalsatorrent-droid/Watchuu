@@ -51,6 +51,8 @@ subprojects {
     android {
         namespace = "com.watchuu"
         compileSdk = 36
+        // Shared Watchuu helpers (verified link quality, IMDb/AniList metadata, subtitles), compiled into every extension.
+        sourceSets.getByName("main").kotlin.srcDir(rootProject.file("common/src/main/kotlin"))
         defaultConfig { minSdk = 21 }
         lint { targetSdk = 36 }
         compileOptions {

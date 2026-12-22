@@ -197,6 +197,7 @@ object VivariumBrowser {
                 }
                 return@withLock true
             }
+            com.watchuu.common.WatchuuCf.nudge(webView)
             delay(700L)
         }
         withContext(Dispatchers.Main) { destroyHidden() }
@@ -511,7 +512,7 @@ object VivariumBrowser {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
         }
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(wv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(com.watchuu.common.WatchuuCf.solverView(act, wv), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         dialog.setContentView(root)
 
         var finished = false
@@ -556,6 +557,7 @@ object VivariumBrowser {
         }
         try {
             dialog.show()
+            com.watchuu.common.WatchuuCf.autoTap(wv) { finished }
             dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             loadSite(wv)
             main.postDelayed(poll, 2000L)

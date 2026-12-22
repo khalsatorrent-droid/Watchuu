@@ -192,7 +192,14 @@ object PornxdayBrowser {
                 }
 
                 delay(900L)
-                val raw = evalDom(wv)
+                var raw = evalDom(wv)
+                // A managed challenge needs its box ticked: the hidden page is shown invisibly and ticked.
+                val solveEnd = System.currentTimeMillis() + 10_000L
+                while ((raw == null || isChallenge(raw)) && System.currentTimeMillis() < solveEnd) {
+                    com.watchuu.common.WatchuuCf.nudge(wv)
+                    delay(900L)
+                    raw = evalDom(wv)
+                }
                 if (raw != null && !isChallenge(raw)) {
                     try {
                         CookieManager.getInstance().flush()
@@ -348,7 +355,7 @@ object PornxdayBrowser {
         }
 
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(wv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(com.watchuu.common.WatchuuCf.solverView(act, wv), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         dialog.setContentView(root)
 
         // Declared before the client below, which needs to call it.
@@ -382,6 +389,7 @@ object PornxdayBrowser {
         dialog.setOnDismissListener { finish(hasClearance(startUrl)) }
 
         dialog.show()
+        com.watchuu.common.WatchuuCf.autoTap(wv) { finished }
         wv.loadUrl(startUrl)
 
         // A tick can pass without a new page load, so poll for the cookie as well.

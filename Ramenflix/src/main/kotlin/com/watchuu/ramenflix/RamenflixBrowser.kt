@@ -272,6 +272,7 @@ object RamenflixBrowser {
                 try { CookieManager.getInstance().flush() } catch (_: Throwable) {}
                 return@withLock true
             }
+            com.watchuu.common.WatchuuCf.nudge(webView)
             delay(700L)
         }
         withContext(Dispatchers.Main) { destroyHidden() }
@@ -386,7 +387,7 @@ object RamenflixBrowser {
         }
 
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(wv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(com.watchuu.common.WatchuuCf.solverView(act, wv), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         dialog.setContentView(root)
 
         var finished = false
@@ -414,6 +415,7 @@ object RamenflixBrowser {
         dialog.setOnDismissListener { finish(hasClearance(startUrl)) }
 
         dialog.show()
+        com.watchuu.common.WatchuuCf.autoTap(wv) { finished }
         wv.loadUrl(startUrl)
 
         // a tick can pass without a new page load, so poll for the cookie as well

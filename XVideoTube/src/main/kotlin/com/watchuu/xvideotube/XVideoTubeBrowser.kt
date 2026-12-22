@@ -464,6 +464,7 @@ object XVideoTubeBrowser {
         val wv = webView ?: return
         webView = null
         try {
+            com.watchuu.common.WatchuuCf.release(wv)
             wv.stopLoading()
             wv.destroy()
         } catch (_: Throwable) {

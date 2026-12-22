@@ -7,11 +7,15 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -30,7 +34,8 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object WatchuuLinks {
     private const val TAG = "WatchuuLinks"
-    private const val PROBE_TIMEOUT_MS = 9_000L
+    private const val PROBE_TIMEOUT_MS = 6_000L
+    private const val MAX_PLAYLIST_BYTES = 1_000_000L
 
     suspend fun process(
         data: String,
@@ -43,7 +48,8 @@ object WatchuuLinks {
         val jobs: MutableList<Job> = Collections.synchronizedList(ArrayList())
 
         fun deliver(link: ExtractorLink) {
-            if (!seen.add(link.url)) return
+            // the same address with other headers is a different source, so both stay
+            if (!seen.add(link.url + "|" + link.referer + "|" + link.headers)) return
             emitted.incrementAndGet()
             try {
                 callback(link)
@@ -57,13 +63,13 @@ object WatchuuLinks {
         }
 
         val wrapped: (ExtractorLink) -> Unit = { link ->
-            if (shouldProbe(link)) {
-                jobs += launch {
+            // isActive: a link that arrives after loadLinks has ended can't start a check, only be passed on
+            if (this@coroutineScope.isActive && shouldProbe(link)) {
+                jobs += this@coroutineScope.launch {
                     val verified = try {
                         withTimeoutOrNull(PROBE_TIMEOUT_MS) { verify(link) }
                     } catch (e: Throwable) {
-                        if (e is CancellationException) throw e
-                        null
+                        null // cancelled or failed: the link itself is still good
                     }
                     deliver(verified ?: link)
                 }
@@ -87,7 +93,13 @@ object WatchuuLinks {
         result
     }
 
-    private fun shouldProbe(link: ExtractorLink): Boolean {
+    private fun shouldProbe(link: ExtractorLink): Boolean = try {
+        canProbe(link)
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun canProbe(link: ExtractorLink): Boolean {
         if (link::class != ExtractorLink::class) return false // DRM and other special links stay untouched
         if (link.type != ExtractorLinkType.M3U8) return false
         val host = link.url.toHttpUrlOrNull()?.host ?: return false
@@ -116,21 +128,33 @@ object WatchuuLinks {
         "(?i)(?<![A-Za-z0-9])(2160p|1440p|1080p|720p|540p|480p|360p|240p|4k|8k|uhd|qhd|fhd|full ?hd|hd)(?![A-Za-z0-9])"
     )
 
+    /** The playlist at [url] and the address it was finally served from; null when it isn't one. */
+    private suspend fun playlist(url: String, headers: Map<String, String>): Pair<String, HttpUrl>? {
+        val res = app.get(url, headers = headers, timeout = 5L)
+        val raw = res.okhttpResponse
+        return try {
+            // Some links are typed as HLS but are the video itself: never download that.
+            val type = raw.header("Content-Type").orEmpty().lowercase()
+            if (!raw.isSuccessful || (type.startsWith("video/") && !type.contains("mpegurl"))) return null
+            val text = withContext(Dispatchers.IO) { raw.peekBody(MAX_PLAYLIST_BYTES).string() }
+            if (text.trimStart('\uFEFF', ' ', '\r', '\n').startsWith("#EXTM3U")) text to raw.request.url else null
+        } finally {
+            raw.close()
+        }
+    }
+
     private suspend fun verify(link: ExtractorLink): ExtractorLink? {
-        val res = app.get(link.url, headers = link.getAllHeaders(), timeout = 8L)
-        if (!res.isSuccessful) return null
-        val text = res.text
-        if (!text.trimStart().startsWith("#EXTM3U") || !text.contains("#EXT-X-STREAM-INF")) return null
-        val base = res.okhttpResponse.request.url
+        val (text, base) = playlist(link.url, link.getAllHeaders()) ?: return null
+        if (!text.contains("#EXT-X-STREAM-INF")) return null
 
         val lines = text.lines()
-        var separateAudio = false
+        var separateTracks = false
         val variants = ArrayList<Variant>()
         var i = 0
         while (i < lines.size) {
             val line = lines[i].trim()
-            if (line.startsWith("#EXT-X-MEDIA:") && line.contains("TYPE=AUDIO") && line.contains("URI=")) {
-                separateAudio = true
+            if (line.startsWith("#EXT-X-MEDIA:") && line.contains("URI=")) {
+                separateTracks = true
             }
             if (line.startsWith("#EXT-X-STREAM-INF:")) {
                 val attrs = line.substringAfter(':')
@@ -155,7 +179,8 @@ object WatchuuLinks {
         val best = variants.filter { it.height > 0 }
             .maxWithOrNull(compareBy<Variant> { it.quality }.thenBy { it.bandwidth }) ?: return null
 
-        val url = if (separateAudio) link.url else best.url
+        val keepMaster = separateTracks || playlist(best.url, link.getAllHeaders()) == null
+        val url = if (keepMaster) link.url else best.url
         val name = link.name.replace(QUALITY_WORDS, " ")
             .replace(Regex("\\s{2,}"), " ")
             .trim(' ', '-', '|', '·', ':', '(', ')', '[', ']')

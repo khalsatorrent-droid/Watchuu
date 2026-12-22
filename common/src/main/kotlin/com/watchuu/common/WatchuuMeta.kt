@@ -53,10 +53,10 @@ internal object MetaImpl {
     private val ANIME = setOf(TvType.Anime, TvType.AnimeMovie, TvType.OVA)
     private val VIDEO = setOf(TvType.Movie, TvType.TvSeries, TvType.AsianDrama, TvType.Cartoon, TvType.Documentary)
 
-    /** Never throws and never takes longer than ~12 s; returns [resp] (enriched in place). */
+    /** Never throws and never takes longer than ~7 s; returns [resp] (enriched in place). */
     suspend fun enrich(resp: LoadResponse): LoadResponse {
         try {
-            withTimeoutOrNull(12_000L) {
+            withTimeoutOrNull(7_000L) {
                 when (resp.type) {
                     in ANIME -> anime(resp)
                     in VIDEO -> video(resp)
@@ -257,7 +257,7 @@ internal object MetaImpl {
                 "https://graphql.anilist.co",
                 headers = mapOf("Accept" to "application/json"),
                 requestBody = body.toRequestBody("application/json".toMediaType()),
-                timeout = 8L,
+                timeout = 5L,
             )
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
@@ -323,7 +323,7 @@ internal object MetaImpl {
     suspend fun loadSubtitles(key: SubKey, subtitleCallback: (SubtitleFile) -> Unit) {
         try {
             val path = if (key.season == null) "movie/${key.imdb}" else "series/${key.imdb}:${key.season}:${key.episode}"
-            val subs = withTimeoutOrNull(9_000L) { getJson("$OPENSUBS/subtitles/$path.json") }
+            val subs = withTimeoutOrNull(6_000L) { getJson("$OPENSUBS/subtitles/$path.json") }
                 ?.optJSONArray("subtitles") ?: return
             var sent = 0
             for (i in 0 until subs.length()) {
@@ -344,7 +344,7 @@ internal object MetaImpl {
     // ------------------------------------------------------------------ util
 
     private suspend fun getJson(url: String): JSONObject? = try {
-        val res = app.get(url, headers = mapOf("Accept" to "application/json"), timeout = 8L)
+        val res = app.get(url, headers = mapOf("Accept" to "application/json"), timeout = 5L)
         if (res.isSuccessful) JSONObject(res.text) else null
     } catch (e: Throwable) {
         if (e is CancellationException) throw e

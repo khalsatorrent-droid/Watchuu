@@ -59,16 +59,26 @@ object WatchuuCf {
     }catch(e){return '';}})()"""
 
     private const val CHALLENGE_JS = """(function(){try{
-      return /just a moment|attention required|security verification|verify you are human|un instant|einen moment|momento/i.test(document.title)||
+      return /just a moment|attention required|security verification|verify you are human|un instant|einen moment/i.test(document.title)||
         !!document.querySelector('#challenge-form,#cf-challenge-running,#challenge-stage,#challenge-body-text,iframe[src*="challenges.cloudflare.com"]');
     }catch(e){return false;}})()"""
+
+    /** These run as main-thread callbacks, where an exception would close the whole app. */
+    private inline fun guarded(onError: () -> Unit = {}, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Throwable) {
+            Log.w(TAG, "skipped: $e")
+            try { onError() } catch (_: Throwable) {}
+        }
+    }
 
     // ------------------------------------------------------------------ tapping
 
     /** One attempt: find the box and press it. [done] gets true when a press was sent. Main thread. */
     private fun tapOnce(wv: WebView, done: (Boolean) -> Unit) {
         try {
-            wv.evaluateJavascript(FIND_JS) { raw ->
+            wv.evaluateJavascript(FIND_JS) { raw -> guarded({ done(false) }) {
                 val parts = raw?.trim('"')?.split(',')
                 val x = parts?.getOrNull(0)?.toFloatOrNull()
                 val y = parts?.getOrNull(1)?.toFloatOrNull()
@@ -80,7 +90,7 @@ object WatchuuCf {
                         if (spot == null) done(false) else press(wv, spot.first, spot.second, done)
                     }
                 }
-            }
+            } }
         } catch (e: Throwable) {
             done(false)
         }
@@ -98,8 +108,10 @@ object WatchuuCf {
         val t = SystemClock.uptimeMillis()
         send(wv, MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, px, py, 0))
         main.postDelayed({
-            send(wv, MotionEvent.obtain(t, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, px, py, 0))
-            done(true)
+            guarded {
+                send(wv, MotionEvent.obtain(t, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, px, py, 0))
+                done(true)
+            }
         }, 70L)
     }
 
@@ -135,13 +147,13 @@ object WatchuuCf {
             wv.setFindListener { _, matches, isDone ->
                 if (!isDone || settled) return@setFindListener
                 if (matches <= 0) finish(null)
-                else main.postDelayed({ if (!settled) finish(locateHighlight(wv, scale)) }, 150L)
+                else main.postDelayed({ guarded({ finish(null) }) { if (!settled) finish(locateHighlight(wv, scale)) } }, 150L)
             }
             wv.findAllAsync(PHRASE)
         } catch (_: Throwable) {
             finish(null)
         }
-        main.postDelayed({ finish(null) }, 2_500L)
+        main.postDelayed({ guarded { finish(null) } }, 2_500L)
     }
 
     /** Draws the page and finds the orange find-highlight; the box sits just left of that text. */
@@ -206,7 +218,7 @@ object WatchuuCf {
                 if (!tapping && ev.actionMasked == MotionEvent.ACTION_DOWN) userActed = true
                 false
             }
-            main.postDelayed({ tick() }, 2_500L)
+            main.postDelayed({ guarded { tick() } }, 2_500L)
         }
 
         private fun tick() {
@@ -215,7 +227,7 @@ object WatchuuCf {
             tries++
             tapOnce(wv) { pressed ->
                 // After a press Cloudflare verifies for a few seconds; only press again if it stays.
-                if (!stopped) main.postDelayed({ tick() }, if (pressed) 6_000L else 1_800L)
+                if (!stopped) main.postDelayed({ guarded { tick() } }, if (pressed) 6_000L else 1_800L)
             }
         }
 
@@ -233,8 +245,10 @@ object WatchuuCf {
     /** Starts ticking the box in a visible solver [wv] until [done] is true or the user touches it. Main thread. */
     fun autoTap(wv: WebView, done: () -> Boolean): AutoTap =
         AutoTap(wv, done).also {
-            active[wv] = it
-            it.start()
+            guarded {
+                active[wv] = it
+                it.start()
+            }
         }
 
     fun isTv(ctx: Context): Boolean = try {
@@ -246,7 +260,12 @@ object WatchuuCf {
     }
 
     /** The view to put in the solver window: the WebView itself, or on a TV a WebView with a D-pad pointer. */
-    fun solverView(act: Activity, wv: WebView): View = if (isTv(act)) PointerFrame(act, wv) else wv
+    fun solverView(act: Activity, wv: WebView): View = try {
+        if (isTv(act)) PointerFrame(act, wv) else wv
+    } catch (_: Throwable) {
+        (wv.parent as? ViewGroup)?.removeView(wv)
+        wv
+    }
 
     @SuppressLint("ViewConstructor")
     private class PointerFrame(ctx: Context, private val wv: WebView) : FrameLayout(ctx) {
@@ -353,7 +372,7 @@ object WatchuuCf {
         if (wv == null) return
         main.post {
             try {
-                wv.evaluateJavascript(CHALLENGE_JS) { r -> if (r == "true") nudgeMain(wv) }
+                wv.evaluateJavascript(CHALLENGE_JS) { r -> guarded { if (r == "true") nudgeMain(wv) } }
             } catch (_: Throwable) {
             }
         }
@@ -405,7 +424,8 @@ object WatchuuCf {
         }, 1_000L)
     }
 
-    private fun release(wv: WebView) {
+    /** Takes [wv] off the screen. Must run before a hidden browser is destroyed. Main thread. */
+    fun release(wv: WebView) {
         val s = silent.remove(wv) ?: return
         try { (s.holder.parent as? ViewGroup)?.removeView(s.holder) } catch (_: Throwable) {}
         try { s.holder.removeView(wv) } catch (_: Throwable) {}

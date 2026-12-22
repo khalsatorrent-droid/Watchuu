@@ -1,4 +1,4 @@
-version = 28
+version = 24
 
 cloudstream {
     language = "en"

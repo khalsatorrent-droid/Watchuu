@@ -231,7 +231,10 @@ class StoryTvProvider : MainAPI() {
      * contains the requested index wins.
      */
     private suspend fun fetchEpisodeUrl(showId: String, index: Int): String? {
-        for (cursor in listOf(index + 1, index, index + 2).filter { it > 0 }.distinct()) {
+        // The metadata endpoint with dir=next returns a sliding window starting
+        // around (cursor - 1). Using cursor = index places the target inside the
+        // window; index - 1 and index + 1 cover edge cases.
+        for (cursor in listOf(index, index - 1, index + 1).filter { it > 0 }.distinct()) {
             try {
                 val json = JSONObject(apiGet("/feedservice/v1/episode/metadata/$showId?cursor=$cursor&dir=next"))
                 if (json.optInt("code", -1) != 200) {

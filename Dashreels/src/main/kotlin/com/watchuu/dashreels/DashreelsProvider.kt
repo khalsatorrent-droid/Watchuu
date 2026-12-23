@@ -46,6 +46,7 @@ class DashreelsProvider : MainAPI() {
     private var firebaseUid: String? = null
     private var deviceId: String? = null
     private var trialAttempted = false
+    private var premiumLocked = false   // set once we confirm server blocks locked content
 
     // ---------------------------------------------------------------- logging
 
@@ -82,7 +83,7 @@ class DashreelsProvider : MainAPI() {
             bearerToken = null
             firebaseIdToken = null
             firebaseUid = null
-            trialAttempted = false
+            // keep trialAttempted and premiumLocked — retrying never helps
         }
         if (deviceId == null) deviceId = UUID.randomUUID().toString()
         dbg("Auth: starting Firebase anonymous sign-in (forceNew=$forceNew)")
@@ -481,10 +482,12 @@ class DashreelsProvider : MainAPI() {
     // ---------------------------------------------------------------- show details
 
     private val showMetaCache = HashMap<String, JSONObject>()
+    private var metaCacheLoaded = false
 
     private suspend fun showMeta(showId: String): JSONObject? {
         showMetaCache[showId]?.let { return it }
-        if (showMetaCache.isEmpty()) {
+        if (!metaCacheLoaded) {
+            metaCacheLoaded = true
             try {
                 val arr = JSONArray(apiGet("/reels/api/v2/shows/explore"))
                 for (i in 0 until arr.length()) {
@@ -596,8 +599,8 @@ class DashreelsProvider : MainAPI() {
         if (reels != null) {
             dbg("Found ${reels.length()} reels")
             for (i in 0 until reels.length()) {
-                val reel = reels.optJSONObject(i) ?: continue
-                addEpisodeFromReel(reel, showId, poster, i, episodes)
+                val r = reels.optJSONObject(i) ?: continue
+                addEpisodeFromReel(r, showId, poster, i, episodes)
             }
         } else {
             dbg("No reels array found in show response")
@@ -612,12 +615,24 @@ class DashreelsProvider : MainAPI() {
                 val nextReels = findReelsInResponse(nextResp)
                 if (nextReels != null) {
                     for (i in 0 until nextReels.length()) {
-                        val reel = nextReels.optJSONObject(i) ?: continue
-                        addEpisodeFromReel(reel, showId, poster, i, episodes)
+                        val r = nextReels.optJSONObject(i) ?: continue
+                        addEpisodeFromReel(r, showId, poster, i, episodes)
                     }
                 }
             } catch (e: Throwable) {
                 dbg("Next endpoint error: ${e.message}")
+            }
+        }
+
+        // Count free vs locked for description
+        var freeCount = 0
+        var lockedCount = 0
+        if (reels != null) {
+            for (i in 0 until reels.length()) {
+                val r = reels.optJSONObject(i) ?: continue
+                val locked = r.optBoolean("locked", false) ||
+                    r.optJSONObject("lockData")?.optBoolean("locked", false) == true
+                if (locked) lockedCount++ else freeCount++
             }
         }
 
@@ -638,9 +653,14 @@ class DashreelsProvider : MainAPI() {
         }
         tagsOf(meta).forEach { if (it !in tags) tags.add(it) }
 
+        // Build enriched plot with free/locked info
+        val lockInfo = if (freeCount > 0 || lockedCount > 0)
+            "📊 $freeCount free · $lockedCount premium" else null
+        val enrichedPlot = listOfNotNull(lockInfo, plot).joinToString("\n\n")
+
         return newTvSeriesLoadResponse(title, url, TvType.AsianDrama, episodes) {
             this.posterUrl = poster
-            this.plot = plot
+            this.plot = enrichedPlot.ifBlank { null }
             this.tags = tags.ifEmpty { null }
             this.year = yearOf(meta)
         }
@@ -991,6 +1011,32 @@ class DashreelsProvider : MainAPI() {
         return found
     }
 
+    /** Try to re-fetch a specific reel from the show API */
+    private suspend fun reFetchReel(
+        showId: String, reelId: String, seq: Int,
+        callback: (ExtractorLink) -> Unit,
+        subtitleCallback: (SubtitleFile) -> Unit
+    ): Int {
+        if (showId.isBlank()) return 0
+        dbg("Re-fetching show $showId for fresh stream URLs")
+        try {
+            val resp = apiGet("/reels/api/v1/reels/show/$showId")
+            val reels = findReelsInResponse(resp) ?: return 0
+            for (i in 0 until reels.length()) {
+                val r = reels.optJSONObject(i) ?: continue
+                val rid = r.optString("reelId").ifBlank { r.optString("id") }
+                val rseq = r.optInt("reelSequence", r.optInt("sequence", -1))
+                if (rid == reelId || rseq == seq) {
+                    dbg("Found matching reel in re-fetch: id=$rid")
+                    return extractFromReel(r, callback, subtitleCallback)
+                }
+            }
+        } catch (e: Throwable) {
+            dbg("Re-fetch error: ${e.message}")
+        }
+        return 0
+    }
+
     override suspend fun loadLinks(
         data: String,
         isCasting: Boolean,
@@ -1017,59 +1063,42 @@ class DashreelsProvider : MainAPI() {
             reel.optJSONObject("lockData")?.optBoolean("locked", false) == true
         val lockType = reel.optJSONObject("lockData")?.optString("lockType")?.ifBlank { null }
 
-        // Step 1: Try from cached reel data
+        // Fast path: if we already know server blocks locked content, skip all retries
+        if (isLocked && premiumLocked) {
+            // Still extract subtitles from cached reel
+            val subUrl = reel.optString("subtitleUrl").ifBlank { null }
+            if (subUrl != null && subUrl.startsWith("http")) {
+                subtitleCallback.invoke(SubtitleFile("Hindi", subUrl))
+            }
+            val msg = when (lockType) {
+                "subscription", "SUBSCRIPTION" -> "Episode $seq requires Dashreels Premium"
+                "ad" -> "Episode $seq is ad-locked"
+                else -> "Episode $seq is locked (premium)"
+            }
+            dbg("LOCKED (cached): $msg")
+            DashreelsSettings.lastLinkReport = "LOCKED: episode $seq (show=$showId, type=$lockType)"
+            DashreelsSettings.toast(msg)
+            return false
+        }
+
+        // Step 1: Try cached reel data (works for free episodes)
         var found = extractFromReel(reel, callback, subtitleCallback)
 
-        // Step 2: If locked and nothing found, try trial/promo endpoints
-        if (found == 0 && isLocked) {
-            dbg("Episode is locked (type=$lockType), trying trial access...")
+        // Step 2: If nothing from cache, re-fetch show for fresh URLs
+        if (found == 0) {
+            found = reFetchReel(showId, reelId, seq, callback, subtitleCallback)
+        }
+
+        // Step 3: For locked episodes only — try trial endpoints ONCE per session
+        if (found == 0 && isLocked && !trialAttempted) {
+            dbg("Episode is locked (type=$lockType), trying trial access once...")
             tryTrialAccess()
-        }
+            found = reFetchReel(showId, reelId, seq, callback, subtitleCallback)
 
-        // Step 3: Re-fetch the show to get fresh reel data
-        if (found == 0 && showId.isNotBlank()) {
-            dbg("Re-fetching show $showId for fresh stream URLs")
-            try {
-                val resp = apiGet("/reels/api/v1/reels/show/$showId")
-                val reels = findReelsInResponse(resp)
-                if (reels != null) {
-                    for (i in 0 until reels.length()) {
-                        val r = reels.optJSONObject(i) ?: continue
-                        val rid = r.optString("reelId").ifBlank { r.optString("id") }
-                        val rseq = r.optInt("reelSequence", r.optInt("sequence", -1))
-                        if (rid == reelId || rseq == seq) {
-                            dbg("Found matching reel in re-fetch: id=$rid")
-                            found += extractFromReel(r, callback, subtitleCallback)
-                            break
-                        }
-                    }
-                }
-            } catch (e: Throwable) {
-                dbg("Re-fetch error: ${e.message}")
-            }
-        }
-
-        // Step 4: If still nothing and locked, try with a fresh anonymous session
-        if (found == 0 && isLocked) {
-            dbg("Trying fresh anonymous session for locked episode...")
-            try {
-                authenticate(forceNew = true)
-                tryTrialAccess()
-                val resp = apiGet("/reels/api/v1/reels/show/$showId")
-                val reels = findReelsInResponse(resp)
-                if (reels != null) {
-                    for (i in 0 until reels.length()) {
-                        val r = reels.optJSONObject(i) ?: continue
-                        val rid = r.optString("reelId").ifBlank { r.optString("id") }
-                        val rseq = r.optInt("reelSequence", r.optInt("sequence", -1))
-                        if (rid == reelId || rseq == seq) {
-                            found += extractFromReel(r, callback, subtitleCallback)
-                            break
-                        }
-                    }
-                }
-            } catch (e: Throwable) {
-                dbg("Fresh session error: ${e.message}")
+            if (found == 0) {
+                // Trial didn't help — mark as permanently locked for this session
+                premiumLocked = true
+                dbg("Server blocks locked content — skipping retries for remaining locked episodes")
             }
         }
 
@@ -1082,11 +1111,11 @@ class DashreelsProvider : MainAPI() {
         if (found == 0) {
             val msg = when {
                 lockType == "subscription" || lockType == "SUBSCRIPTION" ->
-                    "Episode $seq requires Dashreels Premium subscription"
+                    "Episode $seq requires Dashreels Premium"
                 lockType == "ad" ->
-                    "Episode $seq is ad-locked — not available without the app"
+                    "Episode $seq is ad-locked"
                 isLocked ->
-                    "Episode $seq is locked (premium content)"
+                    "Episode $seq is locked (premium)"
                 else ->
                     "No streams found — check debug log"
             }

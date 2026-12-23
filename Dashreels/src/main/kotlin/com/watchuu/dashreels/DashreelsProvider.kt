@@ -24,9 +24,9 @@ import java.util.UUID
  * - lockData.locked=true, lockType=ad → watch ad to unlock
  * - lockData.locked=false → free
  *
- * v21: Testing premium header bypass — the MOD APK patches isPremiumMember=true
- * which may be sent to the server as a header/param to unlock video URLs.
- * Also added diagnostic logging to dump locked reel video fields.
+ * CONFIRMED server-side DRM (v21 diag): locked reels return videoUrl="",
+ * videoLinksMap={}, no fetchedVideoModel/videoId. Premium headers don't help.
+ * The MOD APK likely uses baked-in premium account credentials.
  */
 class DashreelsProvider : MainAPI() {
     override var mainUrl = "https://lb.dashtoon.ai"
@@ -64,8 +64,6 @@ class DashreelsProvider : MainAPI() {
             "Content-Type" to "application/json",
             "appVersion" to appVersion,
             "X-Country" to "IN",
-            "isPremiumMember" to "true",
-            "X-Premium" to "true",
         )
         deviceId?.let { h["deviceId"] = it }
         bearerToken?.let { h["Authorization"] = "Bearer $it" }
@@ -120,8 +118,6 @@ class DashreelsProvider : MainAPI() {
                 put("country", "IN")
                 put("language", "hi")
                 put("source", "anonymous")
-                put("isPremiumMember", true)
-                put("subscriptionPurchaseState", 1)
             }.toString()
             dbg("Auth: POST user/create")
             val createResp = app.post("$mainUrl/reels/api/v1/user/create",
@@ -944,20 +940,6 @@ class DashreelsProvider : MainAPI() {
             dbg("Added subtitle: $subUrl")
         }
 
-        // Diagnostic: dump video-related fields for locked reels
-        val isReelLocked = reel.optBoolean("locked", false) ||
-            reel.optJSONObject("lockData")?.optBoolean("locked", false) == true
-        if (isReelLocked) {
-            val vUrl = reel.optString("videoUrl", "(missing)")
-            val vMap = reel.optJSONObject("videoLinksMap")
-            val vModel = reel.optString("fetchedVideoModel", "(missing)")
-            val vId = reel.optString("videoId", "(missing)")
-            dbg("DIAG locked reel: videoUrl=${vUrl.take(80)} videoLinksMap=${vMap?.length() ?: "null"} fetchedVideoModel=${if (vModel.length > 10) "${vModel.length}chars" else vModel} videoId=$vId")
-            // Dump all keys of the reel JSON
-            val keys = reel.keys().asSequence().toList()
-            dbg("DIAG locked reel keys: $keys")
-        }
-
         // 1. fetchedVideoModel
         val fetchedModel = reel.optString("fetchedVideoModel").ifBlank { null }
             ?: reel.optJSONObject("fetchedVideoModel")?.toString()
@@ -1082,8 +1064,7 @@ class DashreelsProvider : MainAPI() {
         val lockType = reel.optJSONObject("lockData")?.optString("lockType")?.ifBlank { null }
 
         // Fast path: if we already know server blocks locked content, skip all retries
-        // v21: temporarily disabled to collect diagnostic data on locked reels
-        if (false && isLocked && premiumLocked) {
+        if (isLocked && premiumLocked) {
             // Still extract subtitles from cached reel
             val subUrl = reel.optString("subtitleUrl").ifBlank { null }
             if (subUrl != null && subUrl.startsWith("http")) {

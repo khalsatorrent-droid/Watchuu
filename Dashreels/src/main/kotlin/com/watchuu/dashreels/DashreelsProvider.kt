@@ -305,25 +305,50 @@ class DashreelsProvider : MainAPI() {
             dbg("Explore failed: ${e.message}")
         }
 
-        // 2. Web home endpoint — returns tabs with shows embedded
+        // 2. Web home endpoint — returns {"tabs":[{"sections":[{"shows":[...]}]}]}
         try {
             val homeResp = apiGet("/reels/api/v2/home?loadAllTabs=true&invalidateCache=false")
             val homeJson = JSONObject(homeResp)
-            // Shows are in a top-level "shows" array
-            val homeShows = homeJson.optJSONArray("shows")
-            if (homeShows != null) {
-                val existingIds = all.map { it.url.substringAfterLast("/show/") }.toHashSet()
-                var added = 0
+            val existingIds = all.map { it.url.substringAfterLast("/show/") }.toHashSet()
+            var totalFound = 0
+            var added = 0
+
+            // Try top-level "shows" first (old format)
+            homeJson.optJSONArray("shows")?.let { homeShows ->
                 for (i in 0 until homeShows.length()) {
                     val show = homeShows.optJSONObject(i) ?: continue
+                    totalFound++
                     val id = show.optString("id").ifBlank { continue }
                     if (id !in existingIds) {
                         parseShowFromJson(show)?.let { all.add(it); added++ }
                         existingIds.add(id)
                     }
                 }
-                dbg("Web home returned ${homeShows.length()} shows ($added new)")
             }
+
+            // Parse tabs → sections → shows (current format)
+            val tabs = homeJson.optJSONArray("tabs")
+            if (tabs != null) {
+                for (t in 0 until tabs.length()) {
+                    val tab = tabs.optJSONObject(t) ?: continue
+                    val sections = tab.optJSONArray("sections") ?: continue
+                    for (s in 0 until sections.length()) {
+                        val sec = sections.optJSONObject(s) ?: continue
+                        val shows = sec.optJSONArray("shows") ?: continue
+                        for (i in 0 until shows.length()) {
+                            val show = shows.optJSONObject(i) ?: continue
+                            totalFound++
+                            val id = show.optString("id").ifBlank { continue }
+                            if (id !in existingIds) {
+                                parseShowFromJson(show)?.let { all.add(it); added++ }
+                                existingIds.add(id)
+                            }
+                        }
+                    }
+                }
+            }
+
+            dbg("Web home returned $totalFound shows ($added new)")
         } catch (e: Throwable) {
             dbg("Web home failed: ${e.message}")
         }
@@ -398,20 +423,40 @@ class DashreelsProvider : MainAPI() {
         try {
             val homeResp = apiGet("/reels/api/v2/home?loadAllTabs=true&invalidateCache=false")
             val homeJson = JSONObject(homeResp)
-            val homeShows = homeJson.optJSONArray("shows")
-            if (homeShows != null) {
-                var homeMatches = 0
-                for (i in 0 until homeShows.length()) {
-                    val show = homeShows.optJSONObject(i) ?: continue
-                    val name = show.optString("name").ifBlank { continue }
-                    if (name.lowercase().contains(lq)) {
-                        parseShowFromJson(show)?.let {
-                            if (seen.add(it.url)) { merged.add(it); homeMatches++ }
+            var homeMatches = 0
+            var totalScanned = 0
+
+            fun scanShow(show: JSONObject) {
+                totalScanned++
+                val name = show.optString("name").ifBlank { return }
+                if (name.lowercase().contains(lq)) {
+                    parseShowFromJson(show)?.let {
+                        if (seen.add(it.url)) { merged.add(it); homeMatches++ }
+                    }
+                }
+            }
+
+            // Top-level shows (old format)
+            homeJson.optJSONArray("shows")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { scanShow(it) }
+                }
+            }
+            // tabs → sections → shows (current format)
+            homeJson.optJSONArray("tabs")?.let { tabs ->
+                for (t in 0 until tabs.length()) {
+                    val tab = tabs.optJSONObject(t) ?: continue
+                    val sections = tab.optJSONArray("sections") ?: continue
+                    for (s in 0 until sections.length()) {
+                        val sec = sections.optJSONObject(s) ?: continue
+                        val shows = sec.optJSONArray("shows") ?: continue
+                        for (i in 0 until shows.length()) {
+                            shows.optJSONObject(i)?.let { scanShow(it) }
                         }
                     }
                 }
-                dbg("Home catalogue added $homeMatches new matches for '$query' (from ${homeShows.length()} shows)")
             }
+            dbg("Home catalogue added $homeMatches new matches for '$query' (from $totalScanned shows)")
         } catch (e: Throwable) {
             dbg("Home catalogue search failed: ${e.message}")
         }
@@ -690,8 +735,10 @@ class DashreelsProvider : MainAPI() {
         val reelId = reel.optString("reelId").ifBlank {
             reel.optString("id").ifBlank { return }
         }
-        val seq = reel.optInt("reelSequence", index + 1)
-        val locked = reel.optBoolean("locked", false)
+        val seq = reel.optInt("reelSequence",
+            reel.optInt("sequence", index + 1))
+        val locked = reel.optBoolean("locked", false) ||
+            reel.optJSONObject("lockData")?.optBoolean("locked", false) == true
         val thumb = reel.optString("thumbnail").ifBlank {
             reel.optString("thumbnailUrl").ifBlank { fallbackPoster }
         }
@@ -904,6 +951,15 @@ class DashreelsProvider : MainAPI() {
         dbg("Playing show=$showId reel=$reelId seq=$seq")
         dbg("Reel keys: ${reel.keys().asSequence().toList()}")
 
+        // Subtitles
+        val subUrl = reel.optString("subtitleUrl").ifBlank { null }
+        if (subUrl != null && subUrl.startsWith("http")) {
+            val ext = subUrl.substringAfterLast(".").substringBefore("?").lowercase()
+            val lang = "Hindi"
+            subtitleCallback.invoke(SubtitleFile(lang, subUrl))
+            dbg("Added subtitle: $lang -> $subUrl")
+        }
+
         var found = 0
 
         // 1. Try fetchedVideoModel from the cached reel data
@@ -932,7 +988,31 @@ class DashreelsProvider : MainAPI() {
             }
         }
 
-        // 3. Try direct URL fields on the reel itself
+        // 3. Try videoLinksMap (quality-keyed map like {"480p":"url","360p":"url"})
+        if (found == 0) {
+            val linksMap = reel.optJSONObject("videoLinksMap")
+            if (linksMap != null) {
+                dbg("Found videoLinksMap with keys: ${linksMap.keys().asSequence().toList()}")
+                linksMap.keys().forEach { qualityKey ->
+                    val url = linksMap.optString(qualityKey).ifBlank { null }
+                    if (url != null && url.startsWith("http")) {
+                        val qualityInt = qualityKey.replace("p", "").toIntOrNull()
+                            ?: Qualities.Unknown.value
+                        val isHls = url.contains(".m3u8", true)
+                        callback.invoke(
+                            newExtractorLink("Dashreels", "Dashreels - $qualityKey", url,
+                                if (isHls) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO) {
+                                this.quality = qualityInt
+                                this.referer = ""
+                            }
+                        )
+                        found++
+                    }
+                }
+            }
+        }
+
+        // 4. Try direct URL fields on the reel itself
         if (found == 0) {
             for (key in listOf("videoUrl", "url", "playUrl", "streamUrl", "hlsUrl", "mp4Url")) {
                 val url = reel.optString(key).ifBlank { null }
@@ -950,7 +1030,7 @@ class DashreelsProvider : MainAPI() {
             }
         }
 
-        // 4. Re-fetch the show to get fresh reel data
+        // 5. Re-fetch the show to get fresh reel data
         if (found == 0 && showId.isNotBlank()) {
             dbg("Re-fetching show $showId for fresh stream URLs")
             try {
@@ -960,10 +1040,10 @@ class DashreelsProvider : MainAPI() {
                     for (i in 0 until reels.length()) {
                         val r = reels.optJSONObject(i) ?: continue
                         val rid = r.optString("reelId").ifBlank { r.optString("id") }
-                        val rseq = r.optInt("reelSequence", -1)
+                        val rseq = r.optInt("reelSequence",
+                            r.optInt("sequence", -1))
                         if (rid == reelId || rseq == seq) {
                             dbg("Found matching reel in re-fetch: id=$rid")
-                            // Log all fields
                             r.keys().forEach { key ->
                                 dbg("  Reel.$key = ${r.opt(key)?.toString()?.take(200)}")
                             }
@@ -971,6 +1051,29 @@ class DashreelsProvider : MainAPI() {
                             val fm = r.optString("fetchedVideoModel").ifBlank { null }
                                 ?: r.optJSONObject("fetchedVideoModel")?.toString()
                             if (fm != null) found += extractStreamsFromVideoModel(fm, callback)
+
+                            // Try videoLinksMap
+                            if (found == 0) {
+                                val lm = r.optJSONObject("videoLinksMap")
+                                if (lm != null) {
+                                    lm.keys().forEach { qk ->
+                                        val u = lm.optString(qk).ifBlank { null }
+                                        if (u != null && u.startsWith("http")) {
+                                            val qi = qk.replace("p", "").toIntOrNull()
+                                                ?: Qualities.Unknown.value
+                                            callback.invoke(
+                                                newExtractorLink("Dashreels", "Dashreels - $qk", u,
+                                                    if (u.contains(".m3u8")) ExtractorLinkType.M3U8
+                                                    else ExtractorLinkType.VIDEO) {
+                                                    this.quality = qi
+                                                    this.referer = ""
+                                                }
+                                            )
+                                            found++
+                                        }
+                                    }
+                                }
+                            }
 
                             if (found == 0) {
                                 for (key in listOf("videoUrl", "url", "playUrl", "streamUrl")) {

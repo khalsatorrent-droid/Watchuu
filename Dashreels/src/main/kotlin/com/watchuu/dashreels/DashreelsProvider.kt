@@ -1114,13 +1114,19 @@ class DashreelsProvider : MainAPI() {
             }
         }
 
+        val isLocked = reel.optBoolean("locked", false) ||
+            reel.optJSONObject("lockData")?.optBoolean("locked", false) == true
+
         val report = if (found > 0) "OK: $found link(s) for show=$showId ep=$seq"
+            else if (isLocked) "FAILED: episode $seq is locked/premium (show=$showId)"
             else "FAILED: no streams found for show=$showId ep=$seq"
         dbg(report)
         DashreelsSettings.lastLinkReport = report
 
         if (found == 0) {
-            DashreelsSettings.toast("Dashreels: no streams found — check debug log")
+            val msg = if (isLocked) "Dashreels: episode $seq is locked (premium)"
+                else "Dashreels: no streams found — check debug log"
+            DashreelsSettings.toast(msg)
         }
         return found > 0
     }

@@ -327,6 +327,30 @@ class MmshuntProvider : MainAPI() {
 
     // ── Detail ─────────────────────────────────────────────────────────────────
 
+    /** Extract all stream-candidate links from the first post. */
+    private fun extractPostLinks(post: Element): List<String> {
+        val hosts = LinkedHashMap<String, String>()
+        post.select("a[href]").forEach { a ->
+            val href = a.attr("href").replace("&amp;", "&").trim()
+            if (!href.startsWith("http")) return@forEach
+            if (href.contains("mmshunt.net", true)) return@forEach
+            if (isNotMediaHost(href)) return@forEach
+            if (hosts.containsKey(href)) return@forEach
+            hosts[href] = hostLabel(href)
+        }
+        Regex("""https?://[^\s"'<>\\]+\.(?:mp4|m3u8)[^\s"'<>\\]*""")
+            .findAll(post.html())
+            .map { it.value.replace("&amp;", "&") }
+            .forEach { url -> if (!hosts.containsKey(url)) hosts[url] = "direct" }
+        return hosts.keys.toList()
+    }
+
+    /** Derive a short label from a hoster URL for the episode name. */
+    private fun linkLabel(url: String, index: Int): String {
+        val host = hostLabel(url)
+        return "Link ${index + 1} — ${host.substringBefore('.').replaceFirstChar { it.uppercase() }}"
+    }
+
     override suspend fun load(url: String): LoadResponse? {
         val html = fetch(url) ?: return null
         val doc = Jsoup.parse(html)
@@ -339,7 +363,27 @@ class MmshuntProvider : MainAPI() {
             ?: posterFor(posterOf(doc))
         val plot = doc.selectFirst("meta[name=description]")?.attr("content")?.trim()?.ifBlank { null }
 
-        return newMovieLoadResponse(title, url, TvType.NSFW, url) {
+        // Extract links from first post — each becomes a separate episode
+        val post = doc.selectFirst("[data-role=commentContent]")
+            ?: doc.selectFirst(".cPost_contentWrap")
+        val streamLinks = post?.let { extractPostLinks(it) } ?: emptyList()
+
+        if (streamLinks.isEmpty()) {
+            return newMovieLoadResponse(title, url, TvType.NSFW, url) {
+                this.posterUrl = poster
+                this.plot = plot
+                this.posterHeaders = posterHeaders()
+            }
+        }
+
+        val episodes = streamLinks.mapIndexed { i, link ->
+            newEpisode(link) {
+                this.name = linkLabel(link, i)
+                this.episode = i + 1
+            }
+        }
+
+        return newTvSeriesLoadResponse(title, url, TvType.NSFW, episodes) {
             this.posterUrl = poster
             this.plot = plot
             this.posterHeaders = posterHeaders()
@@ -364,99 +408,87 @@ class MmshuntProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
+        // If data is a direct hoster URL (episode mode), resolve just that one link
+        if (data.startsWith("http") && !data.contains("mmshunt.net", true)) {
+            return resolveOneLink(data, data, subtitleCallback, callback)
+        }
+
+        // Fallback: data is a topic URL (movie mode), extract all links
         val html = fetch(data) ?: return false
         val doc = Jsoup.parse(html)
-
-        // the first post is the one carrying the links; later posts are chatter
         val post = doc.selectFirst("[data-role=commentContent]")
             ?: doc.selectFirst(".cPost_contentWrap")
             ?: doc
-
-        val hosts = LinkedHashMap<String, String>() // url -> label
-        post.select("a[href]").forEach { a ->
-            val href = a.attr("href").replace("&amp;", "&").trim()
-            if (!href.startsWith("http")) return@forEach
-            if (href.contains("mmshunt.net", true)) return@forEach
-            if (isNotMediaHost(href)) return@forEach
-            if (hosts.containsKey(href)) return@forEach
-            hosts[href] = hostLabel(href)
-        }
-
-        // and any file the post points at directly
-        Regex("""https?://[^\s"'<>\\]+\.(?:mp4|m3u8)[^\s"'<>\\]*""")
-            .findAll(post.html())
-            .map { it.value.replace("&amp;", "&") }
-            .forEach { url -> if (!hosts.containsKey(url)) hosts[url] = "direct" }
-
-        if (hosts.isEmpty()) return false
+        val links = extractPostLinks(post)
+        if (links.isEmpty()) return false
 
         var found = false
-        hosts.forEach { (link, label) ->
-            // a direct file needs no extractor
-            if (Regex("""\.(mp4|m3u8)(\?|$)""", RegexOption.IGNORE_CASE).containsMatchIn(link)) {
-                callback.invoke(
-                    newExtractorLink(
-                        source = name,
-                        name = "$name · $label",
-                        url = link,
-                        type = if (link.contains(".m3u8", true)) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
-                    ) {
-                        this.referer = data
-                        this.quality = Qualities.Unknown.value
-                        this.headers = mapOf(
-                            "Referer" to data,
-                            "User-Agent" to userAgent(),
-                            "Accept" to "*/*"
-                        )
-                    }
-                )
-                found = true
-                return@forEach
-            }
+        links.forEach { link ->
+            if (resolveOneLink(link, data, subtitleCallback, callback)) found = true
+        }
+        return found
+    }
 
-            // everything else goes through Cloudstream's extractors
-            val got = mutableListOf<ExtractorLink>()
-            runCatching {
-                loadExtractor(link, data, subtitleCallback) { got.add(it) }
-            }
+    /** Resolve a single hoster link into extractor links. */
+    private suspend fun resolveOneLink(
+        link: String,
+        referer: String,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit
+    ): Boolean {
+        val label = hostLabel(link)
 
-            // no extractor for this host: read the page itself for a file or an embed
-            if (got.isEmpty()) {
-                resolveGeneric(link, data).forEach { media ->
-                    callback.invoke(
-                        newExtractorLink(
-                            source = name,
-                            name = "$name · $label",
-                            url = media,
-                            type = if (media.contains(".m3u8", true)) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
-                        ) {
-                            this.referer = link
-                            this.quality = Qualities.Unknown.value
-                            this.headers = mapOf(
-                                "Referer" to link,
-                                "User-Agent" to userAgent(),
-                                "Accept" to "*/*"
-                            )
-                        }
-                    )
-                    found = true
+        // A direct file needs no extractor
+        if (Regex("""\.(mp4|m3u8)(\?|$)""", RegexOption.IGNORE_CASE).containsMatchIn(link)) {
+            callback.invoke(
+                newExtractorLink(
+                    source = name,
+                    name = "$name · $label",
+                    url = link,
+                    type = if (link.contains(".m3u8", true)) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
+                ) {
+                    this.referer = referer
+                    this.quality = Qualities.Unknown.value
+                    this.headers = mapOf("Referer" to referer, "User-Agent" to userAgent(), "Accept" to "*/*")
                 }
-            }
-            got.forEach { extracted ->
+            )
+            return true
+        }
+
+        // Try Cloudstream's extractors
+        var found = false
+        val got = mutableListOf<ExtractorLink>()
+        runCatching { loadExtractor(link, referer, subtitleCallback) { got.add(it) } }
+
+        // No extractor: read the page for a file or an embed
+        if (got.isEmpty()) {
+            resolveGeneric(link, referer).forEach { media ->
                 callback.invoke(
                     newExtractorLink(
-                        source = extracted.source ?: name,
-                        name = if (extracted.name.isBlank()) label else extracted.name,
-                        url = extracted.url,
-                        type = extracted.type
+                        source = name, name = "$name · $label", url = media,
+                        type = if (media.contains(".m3u8", true)) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
                     ) {
-                        this.referer = extracted.referer.ifBlank { data }
-                        this.quality = extracted.quality
-                        this.headers = extracted.headers
+                        this.referer = link
+                        this.quality = Qualities.Unknown.value
+                        this.headers = mapOf("Referer" to link, "User-Agent" to userAgent(), "Accept" to "*/*")
                     }
                 )
                 found = true
             }
+        }
+        got.forEach { extracted ->
+            callback.invoke(
+                newExtractorLink(
+                    source = extracted.source ?: name,
+                    name = if (extracted.name.isBlank()) label else extracted.name,
+                    url = extracted.url, type = extracted.type
+                ) {
+                    this.referer = extracted.referer.ifBlank { referer }
+                    this.quality = extracted.quality
+                    this.headers = extracted.headers
+                }
+            )
+            found = true
         }
         return found
     }

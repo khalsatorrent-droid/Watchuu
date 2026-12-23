@@ -157,6 +157,31 @@ class DropMMSProvider : MainAPI() {
             ?: doc.selectFirst("div[data-role=commentContent]")
             ?: doc.selectFirst("div.cPost_contentWrap")
 
+    /** Extract all stream-candidate links from the OP of a topic page. */
+    private fun extractOpLinks(op: Element): List<String> {
+        val links = linkedSetOf<String>()
+        op.select("iframe[src], iframe[data-embed-src], iframe[data-src]").forEach { f ->
+            links += f.attr("data-embed-src").ifBlank { f.attr("data-src") }.ifBlank { f.attr("src") }
+        }
+        op.select("a[href]").forEach { links += it.absUrl("href") }
+        op.select("video[src], video source[src]").forEach { links += it.absUrl("src") }
+        Regex("""https?://[^\s"'<>]+""").findAll(op.text()).forEach { links += it.value }
+
+        return links.map { it.trim().trimEnd('.', ',') }
+            .filter { it.startsWith("http") && isStreamCandidate(it) }
+            .map { normalizeMirror(it) }
+            .distinctBy { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it).trimEnd('/') }
+    }
+
+    /** Derive a short label from a hoster URL for the episode name. */
+    private fun linkLabel(url: String, index: Int): String {
+        val host = runCatching { java.net.URI(url).host?.lowercase()?.removePrefix("www.") }.getOrNull()
+            ?: return "Link ${index + 1}"
+        // Grab a friendly name from the host
+        val name = host.substringBefore('.').replaceFirstChar { it.uppercase() }
+        return "Link ${index + 1} — $name"
+    }
+
     override suspend fun load(url: String): LoadResponse {
         val doc = getDoc(url)
         val title = doc.selectFirst("h1.ipsType_pageTitle span.ipsType_break, h1.ipsType_pageTitle")
@@ -168,7 +193,6 @@ class DropMMSProvider : MainAPI() {
         val opImage = op?.select("img")?.firstOrNull { img ->
             !img.hasClass("ipsEmoji") && img.closest(".ipsUserPhoto") == null
         }?.let { img ->
-            // lightboxed images link to the full size file
             img.parent()?.takeIf { it.tagName() == "a" && it.attr("href").matches(IMG_RE) }?.absUrl("href")
                 ?: img.attr("data-src").ifBlank { img.attr("src") }
         }?.takeIf { it.isNotBlank() && !it.startsWith("data:") }?.let { fixUrl(it) }
@@ -187,7 +211,27 @@ class DropMMSProvider : MainAPI() {
         val recs = doc.select("div.tthumb_grid_item").mapNotNull { it.toCard() }
             .filter { it.url != url }
 
-        return newMovieLoadResponse(title, url, TvType.NSFW, url) {
+        // Each stream link in the OP becomes a separate episode
+        val streamLinks = op?.let { extractOpLinks(it) } ?: emptyList()
+
+        if (streamLinks.isEmpty()) {
+            // Fallback: no links found, return as movie so loadLinks can re-parse
+            return newMovieLoadResponse(title, url, TvType.NSFW, url) {
+                posterUrl = poster
+                this.plot = plot
+                this.tags = tags
+                recommendations = recs
+            }
+        }
+
+        val episodes = streamLinks.mapIndexed { i, link ->
+            newEpisode(link) {
+                this.name = linkLabel(link, i)
+                this.episode = i + 1
+            }
+        }
+
+        return newTvSeriesLoadResponse(title, url, TvType.NSFW, episodes) {
             posterUrl = poster
             this.plot = plot
             this.tags = tags
@@ -213,43 +257,42 @@ class DropMMSProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ): Boolean {
+        // If data is a direct hoster URL (episode mode), resolve just that one link
+        if (data.startsWith("http") && !data.contains("dropmms.com")) {
+            return resolveLink(data, data, subtitleCallback, callback)
+        }
+
+        // Fallback: data is a topic URL (movie mode), extract all links
         val doc = getDoc(data)
         val op = opContent(doc) ?: return false
-
-        val links = linkedSetOf<String>()
-        op.select("iframe[src], iframe[data-embed-src], iframe[data-src]").forEach { f ->
-            links += f.attr("data-embed-src").ifBlank { f.attr("data-src") }.ifBlank { f.attr("src") }
-        }
-        op.select("a[href]").forEach { links += it.absUrl("href") }
-        op.select("video[src], video source[src]").forEach { links += it.absUrl("src") }
-        // plain-text URLs that the editor didn't auto-link
-        Regex("""https?://[^\s"'<>]+""").findAll(op.text()).forEach { links += it.value }
-
-        // the same link often appears twice (auto-linked text + %-encoded href): dedupe on the decoded form
-        val targets = links.map { it.trim().trimEnd('.', ',') }
-            .filter { it.startsWith("http") && isStreamCandidate(it) }
-            .map { normalizeMirror(it) }
-            .distinctBy { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it).trimEnd('/') }
+        val targets = extractOpLinks(op)
 
         var found = false
         val cb: (ExtractorLink) -> Unit = { found = true; callback(it) }
         coroutineScope {
             targets.map { link ->
-                async {
-                    runCatching {
-                        // hoster pages can end in ".mp4" too (streamtape /v/{id}/name.mp4), so the
-                        // extractors get first go and only unmatched media URLs are played directly
-                        val handled = loadExtractor(link, data, subtitleCallback, cb)
-                        val path = link.substringBefore('?').lowercase()
-                        if (!handled && (path.endsWith(".mp4") || path.endsWith(".m3u8"))) {
-                            cb(newExtractorLink(name, "$name Direct", link,
-                                if (path.endsWith(".m3u8")) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO) {
-                                referer = data
-                            })
-                        }
-                    }
-                }
+                async { runCatching { resolveLink(link, data, subtitleCallback, cb) } }
             }.awaitAll()
+        }
+        return found
+    }
+
+    /** Resolve a single hoster link into extractor links. */
+    private suspend fun resolveLink(
+        link: String,
+        referer: String,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit,
+    ): Boolean {
+        var found = false
+        val cb: (ExtractorLink) -> Unit = { found = true; callback(it) }
+        val handled = loadExtractor(link, referer, subtitleCallback, cb)
+        val path = link.substringBefore('?').lowercase()
+        if (!handled && (path.endsWith(".mp4") || path.endsWith(".m3u8"))) {
+            cb(newExtractorLink(name, "$name Direct", link,
+                if (path.endsWith(".m3u8")) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO) {
+                this.referer = referer
+            })
         }
         return found
     }

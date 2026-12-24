@@ -168,13 +168,18 @@ class MmshuntProvider : MainAPI() {
         val q = URLEncoder.encode(query.trim(), "UTF-8")
         if (q.isBlank()) return emptyList()
 
-        // Invision's search wants a csrf key in the url it generates, but answers ?q= on its own
-        val first = fetch("$mainUrl/search/?&q=$q&search_and_or=or")
-            ?.let { Jsoup.parse(it) }?.let { cards(it) }.orEmpty()
-        if (first.isEmpty()) return first
-        val second = fetch("$mainUrl/search/?&q=$q&page=2&search_and_or=or")
-            ?.let { Jsoup.parse(it) }?.let { cards(it) }.orEmpty()
-        return (first + second).distinctBy { it.url }
+        // Invision's search wants a csrf key in the url it generates, but answers ?q= on its own.
+        // Fetch up to 5 pages so longer result sets aren't cut short.
+        val all = ArrayList<SearchResponse>()
+        for (p in 1..5) {
+            val pageParam = if (p == 1) "" else "&page=$p"
+            val html = fetch("$mainUrl/search/?&q=$q$pageParam&search_and_or=or") ?: break
+            val items = cards(Jsoup.parse(html))
+            if (items.isEmpty()) break
+            all.addAll(items)
+            if (!pagesAfter(html, p, items)) break
+        }
+        return all.distinctBy { it.url }
     }
 
     private suspend fun cards(doc: org.jsoup.nodes.Document): List<SearchResponse> {

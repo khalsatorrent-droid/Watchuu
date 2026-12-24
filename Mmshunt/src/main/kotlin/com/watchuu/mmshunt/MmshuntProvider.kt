@@ -169,15 +169,17 @@ class MmshuntProvider : MainAPI() {
         if (q.isBlank()) return emptyList()
 
         // Invision's search wants a csrf key in the url it generates, but answers ?q= on its own.
-        // Fetch up to 5 pages so longer result sets aren't cut short.
+        // Keep fetching until there are no more pages.
         val all = ArrayList<SearchResponse>()
-        for (p in 1..5) {
+        var p = 1
+        while (true) {
             val pageParam = if (p == 1) "" else "&page=$p"
             val html = fetch("$mainUrl/search/?&q=$q$pageParam&search_and_or=or") ?: break
             val items = cards(Jsoup.parse(html))
             if (items.isEmpty()) break
             all.addAll(items)
             if (!pagesAfter(html, p, items)) break
+            p++
         }
         return all.distinctBy { it.url }
     }

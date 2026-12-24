@@ -129,16 +129,34 @@ public final class TelegramClient {
 
     private Tl.Obj callDc(int dc, Tl.Obj req) throws IOException, TgError {
         if (dc == homeDc()) return call(req);
-        ensureAuthorizedOn(dc);
-        return session(dc).call(req);
+        for (int attempt = 0; ; attempt++) {
+            int signIn = ensureAuthorizedOn(dc);
+            try {
+                return session(dc).call(req);
+            } catch (MtSession.RpcException e) {
+                // Telegram forgets the sign-in on a centre that is not the account's own one (after a while without use, for one).
+                // It was believed to be there for ever, so from then on no file from that centre could be loaded.
+                if (attempt > 0 || e.code != 401 && e.code != 406) throw e;
+                log.d("dc" + dc + ": " + e.text + ", signing in there again");
+                synchronized (authLock) {
+                    if (signIns[dc] == signIn) {
+                        store.put("tg.authdc" + dc, null);
+                        if (e.text.startsWith("AUTH_KEY_") && !"AUTH_KEY_UNREGISTERED".equals(e.text)) session(dc).forgetKey();
+                    }
+                }
+            }
+        }
     }
 
     private final Object authLock = new Object();
+    /** How often each centre was signed in to: several pieces are refused at once, one new sign-in is enough for all of them. */
+    private final int[] signIns = new int[6];
 
-    private void ensureAuthorizedOn(int dc) throws IOException, TgError {
+    /** Returns which sign-in is in use, see [signIns]. */
+    private int ensureAuthorizedOn(int dc) throws IOException, TgError {
         // the player asks for several ranges at once; one export/import at a time, each export is single use
         synchronized (authLock) {
-            if ("1".equals(store.get("tg.authdc" + dc)) && session(dc).hasKey()) return;
+            if ("1".equals(store.get("tg.authdc" + dc)) && session(dc).hasKey()) return signIns[dc];
             for (int attempt = 0; ; attempt++) {
                 Tl.Obj exported = call(Tl.obj("auth.exportAuthorization").put("dc_id", dc));
                 try {
@@ -146,7 +164,7 @@ public final class TelegramClient {
                             .put("id", exported.l("id")).put("bytes", exported.bytes("bytes")));
                     if (!imported.is("auth.authorization")) throw new TgError("could not authorize on dc" + dc);
                     store.put("tg.authdc" + dc, "1");
-                    return;
+                    return ++signIns[dc];
                 } catch (MtSession.RpcException e) {
                     if (attempt < 2 && "AUTH_BYTES_INVALID".equals(e.text)) {
                         log.d("dc" + dc + ": import refused, exporting again");

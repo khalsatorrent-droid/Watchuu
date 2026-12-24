@@ -283,7 +283,7 @@ class PahenimeProvider : MainAPI() {
                 val local = PahenimeProxy.playlist(streamUrl)
                 val audioLabel = if (audios.size > 1) " · " + audio.second.ifBlank { "Audio ${n + 1}" } else ""
                 callback.invoke(
-                    newExtractorLink(name, "$name $quality$audioLabel", local, ExtractorLinkType.M3U8) {
+                    newExtractorLink(name, "$name $quality$audioLabel · Hardsub", local, ExtractorLinkType.M3U8) {
                         this.quality = qOf(quality)
                         this.referer = "$SITE/"
                         this.headers = mapOf("Referer" to "$SITE/", "User-Agent" to UA)

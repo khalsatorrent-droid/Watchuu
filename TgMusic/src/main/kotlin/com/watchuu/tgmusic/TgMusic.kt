@@ -53,7 +53,7 @@ import org.json.JSONObject
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 49")
+        Diag.log("plugin", "load, version 50")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }
@@ -274,8 +274,8 @@ class TgMusicProvider : MainAPI() {
         }
     }
 
-    /** What one bot had to say: an old file from its chat, a new one, or nothing. */
-    private class Answer(val bot: Bot, val old: Boolean, val file: TelegramClient.FileInfo?)
+    /** What one bot had to say: an old file from its chat, a new one, or nothing. [comes]: the file was tried, and Telegram (does not) send it. */
+    private class Answer(val bot: Bot, val old: Boolean, val file: TelegramClient.FileInfo?, val comes: Boolean? = null)
 
     /**
      * The song's file: a lossless one from the chats at once, else every bot is asked, and the first lossless file that really
@@ -287,33 +287,60 @@ class TgMusicProvider : MainAPI() {
     ): Pair<Bot?, TelegramClient.FileInfo?>? {
         fun lossless(f: TelegramClient.FileInfo) = TgSession.isLossless(f, durationMs)
         val answers = Channel<Answer>(Channel.UNLIMITED)
-        var best: Pair<Bot, TelegramClient.FileInfo>? = null
-        fun keep(a: Answer) {
-            val f = a.file ?: return
-            val b = best?.second
-            if (b == null || lossless(f) && !lossless(b) || lossless(f) == lossless(b) && f.size > b.size) best = a.bot to f
+        val found = ArrayList<Pair<Bot, TelegramClient.FileInfo>>()
+        fun best() = found.maxWithOrNull(compareBy<Pair<Bot, TelegramClient.FileInfo>>({ lossless(it.second) }, { it.second.size }))
+        fun keep(a: Answer) { a.file?.let { found += a.bot to it } }
+        /** Whether Telegram really sends [f]; one that does not come is out. */
+        suspend fun comes(f: TelegramClient.FileInfo): Boolean =
+            kotlinx.coroutines.withContext(Dispatchers.IO) { FileServer.starts(f, STARTS_MS) }.also { ok -> if (!ok) found.removeAll { it.second.id == f.id } }
+        // A file is tried before its link is handed out: a dead one played nothing, however often it was tapped. One at a time, so
+        // no data is spent on songs nobody hears; the next one joins in when the first keeps us waiting
+        var checks = 0
+        var nextCheckAt = 0L
+        fun check(a: Answer) {
+            val now = System.currentTimeMillis()
+            val at = maxOf(now, nextCheckAt)
+            nextCheckAt = at + NEXT_CHECK_MS
+            checks++
+            scope.launch {
+                kotlinx.coroutines.delay(at - now)
+                answers.trySend(Answer(a.bot, a.old, a.file, FileServer.starts(a.file!!, STARTS_MS)))
+            }
         }
+        /** The best of what is here that really comes. */
+        suspend fun settle(): Pair<Bot, TelegramClient.FileInfo>? { while (true) { val b = best() ?: return null; if (comes(b.second)) return b } }
 
         // 1. songs the bots already sent us before: no request to them, no waiting, no daily limit used
-        for (bot in bots) scope.launch {
+        fun lookThrough(bot: Bot) = scope.launch {
             var hit: TelegramClient.FileInfo? = null
             try { hit = TgSession.findInHistory(bot, title, artist, durationMs, stop) }
             catch (e: Throwable) { Diag.log("links", "${bot.handle} history: ${e.message}") }
             finally { answers.trySend(Answer(bot, true, hit)) }
         }
+        bots.forEach { lookThrough(it) }
         var chatsLeft = bots.size
         val lookedAt = System.currentTimeMillis()
-        while (chatsLeft > 0) {
+        /** The answer to a [check]: true = this is the one to play. */
+        fun checked(a: Answer): Boolean {
+            checks--
+            if (a.comes == true) return true
+            found.removeAll { it.second.id == a.file?.id }
+            // the chat may hold the song a second time
+            if (a.old) { chatsLeft++; lookThrough(a.bot) }
+            return false
+        }
+        while (chatsLeft > 0 || checks > 0) {
             // only the very first reading of long chats takes longer than this; it goes on next to the bots
             val left = lookedAt + CHATS_FIRST_MS - System.currentTimeMillis()
             val a = withTimeoutOrNull(left.coerceAtLeast(1)) { answers.receive() } ?: break
+            if (a.comes != null) { if (checked(a)) return a.bot to a.file; continue }
             chatsLeft--
             keep(a)
-            if (a.file != null && lossless(a.file)) return a.bot to a.file
+            if (a.file != null && lossless(a.file)) check(a)
         }
         // the bots were asked for this song not long ago and none had it lossless: what is here is the best there is
         val songKey = "${title.lowercase()}|${artist.lowercase()}"
-        if (best != null && NoLossless.knows(songKey)) return best!!.first to best!!.second
+        if (NoLossless.knows(songKey)) settle()?.let { return it.first to it.second }
 
         // 2. no lossless file in the chats: ask every bot at once. A link two bots need is looked up once
         val lookups = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<String?>>()
@@ -354,24 +381,26 @@ class TgMusicProvider : MainAPI() {
         }
         // the first lossless file that really is this song wins; lossy ones are kept as the fallback
         val working = bots.toMutableList()
-        var firstAt = if (best != null) askedAt else 0L
-        while (working.isNotEmpty() || chatsLeft > 0) {
+        var firstAt = if (found.isNotEmpty()) askedAt else 0L
+        while (working.isNotEmpty() || chatsLeft > 0 || checks > 0) {
             val now = System.currentTimeMillis()
             // something is here: the others get a while longer, but only those that ever bring a lossless file, for as long as they usually take
             val until = if (firstAt == 0L) Long.MAX_VALUE else {
                 val hope = working.maxOfOrNull { BotRecord.worthWaiting(it, askedAt) } ?: 0L
-                if (best == null) Long.MAX_VALUE else minOf(firstAt + LOSSLESS_GRACE_MS + (if (firstAt == askedAt) OLD_LOSSY_EXTRA_MS else 0L), maxOf(hope, if (chatsLeft > 0) firstAt + LOSSLESS_GRACE_MS else 0L))
+                if (found.isEmpty()) Long.MAX_VALUE else minOf(firstAt + LOSSLESS_GRACE_MS + (if (firstAt == askedAt) OLD_LOSSY_EXTRA_MS else 0L), maxOf(hope, if (chatsLeft > 0) firstAt + LOSSLESS_GRACE_MS else 0L))
             }
             if (until <= now) break
             if (!lastResort.isActive && (firstAt != 0L || now - askedAt >= LAST_RESORT_MS)) lastResort.start()
             val wait = minOf(until - now, if (lastResort.isActive || lastResort.isCompleted) Long.MAX_VALUE else askedAt + LAST_RESORT_MS - now).coerceAtLeast(1)
             val a = withTimeoutOrNull(minOf(wait, 600_000L)) { answers.receive() } ?: continue
+            if (a.comes != null) { if (checked(a)) return a.bot to a.file; continue }
             if (a.old) chatsLeft-- else working.remove(a.bot)
             if (a.file == null) continue
             keep(a)
-            if (lossless(a.file)) return a.bot to a.file
+            if (lossless(a.file)) { check(a); continue }
             if (firstAt == 0L) firstAt = System.currentTimeMillis()
         }
+        val best = settle()
         if (best != null && working.isEmpty()) NoLossless.note(songKey)
 
         // no lossless file from any bot: the PencariMovie server (when one is set up) before settling
@@ -388,6 +417,9 @@ class TgMusicProvider : MainAPI() {
 
     /** How long the chats are looked through before the bots are asked. */
     private val CHATS_FIRST_MS = 4_000L
+    /** How long Telegram may take for a file's first bytes before the song is looked for elsewhere. */
+    private val STARTS_MS = 9_000L
+    private val NEXT_CHECK_MS = 1_500L
     private val LAST_RESORT_MS = 8_000L
     private val LAST_RESORT_WAIT_MS = 4_000L
     /** A lossy file from the chats is there from the start: the bots get their usual time on top. */

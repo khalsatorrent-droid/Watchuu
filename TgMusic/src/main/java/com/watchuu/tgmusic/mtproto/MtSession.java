@@ -8,6 +8,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -95,6 +96,7 @@ public final class MtSession {
 
     /** Test hooks: point the session at a local fake server with its own RSA key. */
     static String testHost;
+    static String[][] testAddresses;
     static int testPort;
     static String[] testKeys;
 
@@ -203,53 +205,109 @@ public final class MtSession {
      */
     private static final int[] PORTS = {443, 80, 88, 5222};
     private static final String[] FALLBACK_HOSTS = {"149.154.167.99", "149.154.175.209", "149.154.170.96"};
+    /** The same datacentres over IPv6: many mobile networks reach these when the IPv4 ones are blocked or overloaded. */
+    private static final String[] DCS6 = {
+            null, "2001:b28:f23d:f001::a", "2001:67c:4e8:f002::a", "2001:b28:f23d:f003::a", "2001:67c:4e8:f004::a", "2001:b28:f23f:f005::a",
+    };
+    /** Each address gets this long before the next one is tried next to it. */
+    private static final long NEXT_ADDRESS_MS = 700L;
+    private static final long CONNECT_MS = 15_000L;
+    /** No address answered: the next requests do not wait for all of that again for a while. */
+    private static final long DOWN_MS = 15_000L;
+    private long downUntil;
+    /** The address of this connection, and whether it is one of the general ones that may belong to another centre. */
+    private String[] address;
     /** The host:port that last worked for a datacentre, tried first next time. */
     private static final java.util.Map<Integer, String> LAST_GOOD = new java.util.concurrent.ConcurrentHashMap<>();
 
     private void connect() throws IOException {
         closeSocket();
-        IOException last = null;
+        long now = System.currentTimeMillis();
+        if (now < downUntil) throw new IOException("dc" + dc + " cannot be reached at the moment");
         List<String[]> candidates = new ArrayList<>();
-        if (testHost != null) {
+        if (testAddresses != null) {
+            Collections.addAll(candidates, testAddresses);
+        } else if (testHost != null) {
             candidates.add(new String[] {testHost, String.valueOf(testPort)});
         } else {
             String good = LAST_GOOD.get(dc);
             if (good != null) {
                 int c = good.lastIndexOf(':');
-                candidates.add(new String[] {good.substring(0, c), good.substring(c + 1)});
+                String host = good.substring(0, c);
+                candidates.add(Arrays.asList(FALLBACK_HOSTS).contains(host) ? new String[] {host, good.substring(c + 1), "general"} : new String[] {host, good.substring(c + 1)});
             }
+            candidates.add(new String[] {DCS[dc][0], "443"});
+            candidates.add(new String[] {DCS6[dc], "443"});
             for (int port : PORTS) {
-                for (String host : DCS[dc]) candidates.add(new String[] {host, String.valueOf(port)});
+                for (String host : DCS[dc]) if (port != 443 || !host.equals(DCS[dc][0])) candidates.add(new String[] {host, String.valueOf(port)});
             }
-            for (String host : FALLBACK_HOSTS) candidates.add(new String[] {host, "443"});
+            for (String host : FALLBACK_HOSTS) candidates.add(new String[] {host, "443", "general"});
         }
-        int attempt = 0;
-        for (String[] cand : candidates) {
-            String host = cand[0];
-            int port = Integer.parseInt(cand[1]);
-            if (closed) break;
+        try {
+            Socket s = race(candidates);
+            s.setSoTimeout(20000);
+            s.setTcpNoDelay(true);
+            socket = s;
+            in = new DataInputStream(new java.io.BufferedInputStream(s.getInputStream(), 65536));
+            out = s.getOutputStream();
+            out.write(new byte[] {(byte) 0xee, (byte) 0xee, (byte) 0xee, (byte) 0xee});
+            out.flush();
+            downUntil = 0;
+            log.d("connected to dc" + dc + " " + address[0] + ":" + address[1] + " after " + (System.currentTimeMillis() - now) + " ms");
+        } catch (IOException e) {
+            closeSocket();
+            if (testHost == null || testAddresses != null) downUntil = System.currentTimeMillis() + DOWN_MS;
+            log.d("dc" + dc + ": no address answered: " + e.getMessage());
+            throw e;
+        }
+    }
+
+    /**
+     * The first address that answers. They were tried one after the other, ten seconds for the first and five for each of the
+     * others: on a network that blocks some of them a song had been given up long before the right one had its turn.
+     */
+    private Socket race(List<String[]> candidates) throws IOException {
+        final java.util.concurrent.LinkedBlockingQueue<Object[]> answers = new java.util.concurrent.LinkedBlockingQueue<>();
+        final java.util.concurrent.atomic.AtomicBoolean decided = new java.util.concurrent.atomic.AtomicBoolean();
+        long until = System.currentTimeMillis() + CONNECT_MS;
+        IOException last = null;
+        int started = 0, failed = 0;
+        while (!closed && failed < candidates.size() && System.currentTimeMillis() < until) {
+            if (started < candidates.size()) {
+                final String[] to = candidates.get(started++);
+                Thread t = new Thread(() -> {
+                    Socket s = new Socket();
+                    try {
+                        s.connect(new InetSocketAddress(to[0], Integer.parseInt(to[1])), 10_000);
+                        if (decided.compareAndSet(false, true)) answers.add(new Object[] {to, s});
+                        else s.close();
+                    } catch (Exception e) {
+                        try { s.close(); } catch (IOException ignored) { }
+                        answers.add(new Object[] {to, e});
+                    }
+                }, "tg-connect");
+                t.setDaemon(true);
+                t.start();
+            }
+            Object[] a;
             try {
-                Socket s = new Socket();
-                // the first try gets the full ten seconds, later ones fail faster so a filtered network
-                // does not hold the caller for minutes
-                s.connect(new InetSocketAddress(host, port), attempt++ == 0 ? 10000 : 5000);
-                s.setSoTimeout(20000);
-                s.setTcpNoDelay(true);
-                socket = s;
-                in = new DataInputStream(new java.io.BufferedInputStream(s.getInputStream(), 65536));
-                out = s.getOutputStream();
-                out.write(new byte[] {(byte) 0xee, (byte) 0xee, (byte) 0xee, (byte) 0xee});
-                out.flush();
-                if (testHost == null) LAST_GOOD.put(dc, host + ":" + port);
-                log.d("connected to dc" + dc + " " + host + ":" + port);
-                return;
-            } catch (IOException e) {
-                last = e;
-                log.d("dc" + dc + " " + host + ":" + port + " failed: " + e.getMessage());
-                closeSocket();
+                a = answers.poll(started < candidates.size() ? NEXT_ADDRESS_MS : Math.max(1, until - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
             }
+            if (a == null) continue;
+            if (a[1] instanceof Socket) { address = (String[]) a[0]; return (Socket) a[1]; }
+            failed++;
+            Exception e = (Exception) a[1];
+            last = e instanceof IOException ? (IOException) e : new IOException(e.toString());
+            log.d("dc" + dc + " " + ((String[]) a[0])[0] + ":" + ((String[]) a[0])[1] + " failed: " + e.getMessage());
         }
-        throw last != null ? last : new IOException("no address for dc " + dc);
+        // (one that connects after all is closed again; one that did so in this very moment is taken)
+        if (!decided.compareAndSet(false, true)) {
+            for (Object[] a; (a = answers.poll()) != null; ) if (a[1] instanceof Socket) { address = (String[]) a[0]; return (Socket) a[1]; }
+        }
+        throw last != null ? last : new IOException("no address for dc" + dc + " answered");
     }
 
     private void writePacket(byte[] payload) throws IOException {
@@ -493,7 +551,7 @@ public final class MtSession {
     public Tl.Obj call(byte[] queryBytes) throws IOException {
         IOException failure = null;
         for (int attempt = 0; attempt < 2; attempt++) {
-            Waiter w;
+            Waiter w = null;
             try {
                 w = send(queryBytes, true);
                 if (!w.done.await(ANSWER_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
@@ -501,6 +559,7 @@ public final class MtSession {
                     throw new IOException("request timed out");
                 }
             } catch (InterruptedException e) {
+                if (w != null) forget(w); // nobody waits for this answer any more
                 Thread.currentThread().interrupt();
                 throw new java.io.InterruptedIOException("stopped");
             } catch (IOException e) {
@@ -609,7 +668,13 @@ public final class MtSession {
             why = e;
             if (e.code == -404) {
                 log.d("dc" + dc + ": server does not know the auth key");
-                synchronized (this) { if (socket == mine) { authKey = null; keys.dropKey(dc); } }
+                synchronized (this) {
+                    if (socket == mine) {
+                        // (a general address may lead to another centre, which cannot know it: the key itself is fine)
+                        if (address != null && address.length > 2) { LAST_GOOD.remove(dc); downUntil = System.currentTimeMillis() + DOWN_MS; }
+                        else { authKey = null; keys.dropKey(dc); }
+                    }
+                }
             }
         } catch (IOException e) {
             why = e;
@@ -657,6 +722,8 @@ public final class MtSession {
         synchronized (this) {
             pinged = false;
             unsure = false;
+            // only now it is known to be the right address
+            if (testHost == null && address != null) LAST_GOOD.put(dc, address[0] + ":" + address[1]);
             if (sess != sessionId || len < 0 || len > r.remaining()) return;
             if ((seq & 1) == 1) pendingAcks.add(serverMsgId);
         }

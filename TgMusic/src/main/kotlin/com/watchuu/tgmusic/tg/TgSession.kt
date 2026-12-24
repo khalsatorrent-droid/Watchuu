@@ -137,7 +137,7 @@ object TgSession {
         then: Later? = null,
     ): TelegramClient.FileInfo {
         val key = bot.username.lowercase() + "|" + text + "|" + artist.lowercase()
-        cache[key]?.let { (at, f) -> if (System.currentTimeMillis() - at < CACHE_MS) return f }
+        cache[key]?.let { (at, f) -> if (System.currentTimeMillis() - at < CACHE_MS && !FileServer.isBroken(f)) return f }
 
         val c = client()
         val peer = c.resolvePeer(bot.username)
@@ -276,7 +276,7 @@ object TgSession {
         // A lossless match ends it at once
         while (true) {
             for (e in chat.entries()) {
-                if (!done.add(e.file.messageId) || words.any { it !in e.names } || !isSong(e, bot, title, artist, durationMs, skipped)) continue
+                if (!done.add(e.file.messageId) || FileServer.isBroken(e.file) || words.any { it !in e.names } || !isSong(e, bot, title, artist, durationMs, skipped)) continue
                 if (isLossless(e.file, durationMs)) {
                     val f = stillThere(c, chat, e) ?: continue
                     Diag.log("tg", "<- ${bot.handle}: already has \"${f.title ?: f.fileName}\" in the chat (lossless, looked through ${done.size})")

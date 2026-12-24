@@ -27,7 +27,7 @@ object PopupBlockerSettings {
     private var prefs: SharedPreferences? = null
 
     @Volatile
-    private var keywords: List<String> = emptyList()
+    private var rules: KeywordMatcher.Rules = KeywordMatcher.Rules(emptyList(), emptyList())
 
     /** Popups seen since the app started, newest first. Kept in memory only. */
     private val recent = ArrayDeque<String>()
@@ -35,12 +35,16 @@ object PopupBlockerSettings {
     fun init(context: Context) {
         val p = context.applicationContext.getSharedPreferences("popup_blocker_settings", Context.MODE_PRIVATE)
         prefs = p
-        keywords = KeywordMatcher.parse(p.getString(KEY_KEYWORDS, "").orEmpty())
+        rules = KeywordMatcher.parse(p.getString(KEY_KEYWORDS, "").orEmpty())
     }
 
     private val enabled: Boolean get() = prefs?.getBoolean(KEY_ENABLED, true) ?: true
 
-    fun activeKeywords(): List<String> = if (enabled) keywords else emptyList()
+    fun activeRules(): KeywordMatcher.Rules =
+        if (enabled) rules else KeywordMatcher.Rules(emptyList(), emptyList())
+
+    /** Backward-compatible: returns include keywords only (used by older code paths). */
+    fun activeKeywords(): List<String> = if (enabled) rules.includes else emptyList()
 
     fun record(text: String, closed: Boolean) {
         val snippet = text.replace(Regex("\\s+"), " ").trim().take(160).ifEmpty { "(no readable text)" }
@@ -52,7 +56,7 @@ object PopupBlockerSettings {
 
     private fun save(on: Boolean, raw: String) {
         prefs?.edit()?.putBoolean(KEY_ENABLED, on)?.putString(KEY_KEYWORDS, raw)?.apply()
-        keywords = KeywordMatcher.parse(raw)
+        rules = KeywordMatcher.parse(raw)
     }
 
     // ------------------------------------------------------------------ dialog
@@ -85,23 +89,27 @@ object PopupBlockerSettings {
         }
         root.addView(enabledBox)
 
-        root.addView(label("Keywords, one per line", 14f).apply { setPadding(0, dp(12), 0, 0) })
+        root.addView(label("Rules, one per line", 14f).apply { setPadding(0, dp(12), 0, 0) })
         val input = EditText(act).apply {
             setText(prefs?.getString(KEY_KEYWORDS, "").orEmpty())
-            hint = "Type a word or phrase from the popup"
+            hint = "include: Support\nexclude: cloudflare verify"
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             gravity = Gravity.TOP or Gravity.START
-            minLines = 4
-            maxLines = 8
+            minLines = 5
+            maxLines = 10
         }
         root.addView(input)
         root.addView(
             label(
-                "Any popup containing one of these is closed. Capital letters don't matter. " +
-                    "Use a phrase only that popup has: common words can also close CloudStream's own dialogs. " +
-                    "Keywords need at least ${KeywordMatcher.MIN_LENGTH} characters.",
+                "include: <word> — close popups containing this word\n" +
+                    "exclude: <word> — never close popups containing this word\n" +
+                    "Plain lines (no prefix) work as include rules.\n\n" +
+                    "Exclude rules win over include rules. Use exclude to protect " +
+                    "popups you don't want closed (e.g. cloudflare verify). " +
+                    "Capital letters don't matter. " +
+                    "Rules need at least ${KeywordMatcher.MIN_LENGTH} characters.",
                 12f, faded = true
             )
         )
@@ -117,8 +125,9 @@ object PopupBlockerSettings {
                 save(enabledBox.isChecked, input.text.toString())
                 val msg = when {
                     !enabledBox.isChecked -> "Popup blocking is off"
-                    keywords.isEmpty() -> "Saved. Add a keyword to start blocking"
-                    else -> "Saved. Blocking ${keywords.size} keyword(s)"
+                    rules.isEmpty -> "Saved. Add an include rule to start blocking"
+                    rules.excludes.isEmpty() -> "Saved. ${rules.includes.size} include rule(s)"
+                    else -> "Saved. ${rules.includes.size} include, ${rules.excludes.size} exclude rule(s)"
                 }
                 Toast.makeText(act, msg, Toast.LENGTH_SHORT).show()
             }

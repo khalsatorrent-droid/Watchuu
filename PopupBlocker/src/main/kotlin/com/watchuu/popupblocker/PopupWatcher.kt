@@ -151,7 +151,7 @@ object PopupWatcher {
     /** Text inside a web page is not in the view tree, so ask the page for it while it loads. */
     private fun watchWebViews(dialog: Dialog, root: View, checksLeft: Int) {
         if (checksLeft <= 0 || watched == null || !dialog.isShowing) return
-        if (PopupBlockerSettings.activeKeywords().isNotEmpty()) {
+        if (!PopupBlockerSettings.activeRules().isEmpty) {
             webViewsIn(root).filter { it.settings.javaScriptEnabled }.forEach { web ->
                 web.evaluateJavascript("(document.body ? document.body.innerText : '')") { json ->
                     guard {
@@ -165,7 +165,8 @@ object PopupWatcher {
     }
 
     private fun closeIfBlocked(dialog: Dialog, root: View, text: String): Boolean {
-        val keyword = KeywordMatcher.firstMatch(text, PopupBlockerSettings.activeKeywords()) ?: return false
+        val rules = PopupBlockerSettings.activeRules()
+        val keyword = KeywordMatcher.firstMatch(text, rules) ?: return false
         if (!dialog.isShowing) return true
         root.alpha = 0f
         dialog.dismiss()

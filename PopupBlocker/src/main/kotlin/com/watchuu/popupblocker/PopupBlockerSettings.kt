@@ -22,6 +22,7 @@ object PopupBlockerSettings {
 
     private const val KEY_ENABLED = "enabled"
     private const val KEY_KEYWORDS = "keywords"
+    private const val DEFAULT_RULES = "include: support\nexclude: cloudflare"
     private const val MAX_RECENT = 20
 
     private var prefs: SharedPreferences? = null
@@ -35,7 +36,12 @@ object PopupBlockerSettings {
     fun init(context: Context) {
         val p = context.applicationContext.getSharedPreferences("popup_blocker_settings", Context.MODE_PRIVATE)
         prefs = p
-        rules = KeywordMatcher.parse(p.getString(KEY_KEYWORDS, "").orEmpty())
+        val raw = p.getString(KEY_KEYWORDS, null)
+        if (raw == null) {
+            // First run: seed with default rules
+            p.edit().putString(KEY_KEYWORDS, DEFAULT_RULES).apply()
+        }
+        rules = KeywordMatcher.parse(p.getString(KEY_KEYWORDS, DEFAULT_RULES).orEmpty())
     }
 
     private val enabled: Boolean get() = prefs?.getBoolean(KEY_ENABLED, true) ?: true
@@ -91,7 +97,7 @@ object PopupBlockerSettings {
 
         root.addView(label("Rules, one per line", 14f).apply { setPadding(0, dp(12), 0, 0) })
         val input = EditText(act).apply {
-            setText(prefs?.getString(KEY_KEYWORDS, "").orEmpty())
+            setText(prefs?.getString(KEY_KEYWORDS, DEFAULT_RULES).orEmpty())
             hint = "include: Support\nexclude: cloudflare verify"
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE or

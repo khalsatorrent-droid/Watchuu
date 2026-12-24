@@ -10,18 +10,60 @@ import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * A tiny HTTP server on 127.0.0.1 that lets the media player read a Telegram file with normal
- * range requests. Each request pulls the needed 512 KiB windows from Telegram on demand, so playback
- * starts after the first window and seeking works without downloading the whole file.
+ * A tiny HTTP server on 127.0.0.1 that lets the media player read a Telegram file with normal range requests. The file
+ * comes from Telegram in 512 KiB windows. The window a reader starts in is fetched in small pieces, so the first sound does
+ * not wait for all of it, and the next windows are fetched while this one is being played.
  */
 object FileServer {
     private const val WINDOW = 512 * 1024
+    private const val PIECE = 128 * 1024
+    /** Windows fetched ahead of a reader, and kept for the next one (the player asks for the same start several times). */
+    private const val AHEAD = 2
+    private const val KEPT = 16
 
     private var server: ServerSocket? = null
     private val files = ConcurrentHashMap<String, TelegramClient.FileInfo>()
-    private val windows = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean = size > 8
+
+    /** One window, filled piece by piece from the front. */
+    private class Window(val size: Int) {
+        val data = ByteArray(size)
+        private val have = BooleanArray((size + PIECE - 1) / PIECE)
+        private var failure: Exception? = null
+        private var end = size
+
+        @Synchronized fun put(at: Int, bytes: ByteArray, last: Boolean) {
+            bytes.copyInto(data, at, 0, minOf(bytes.size, size - at))
+            if (last) end = minOf(end, at + bytes.size)
+            for (i in at / PIECE until minOf(have.size, (at + maxOf(bytes.size, 1) + PIECE - 1) / PIECE)) have[i] = true
+            (this as java.lang.Object).notifyAll()
+        }
+        @Synchronized fun fail(e: Exception) { failure = e; (this as java.lang.Object).notifyAll() }
+        @Synchronized fun failed(): Boolean = failure != null
+
+        /** Waits for the bytes at [at]; how many can be read from there without waiting again (0: the file ends here). */
+        @Synchronized fun await(at: Int): Int {
+            val until = System.currentTimeMillis() + 90_000L
+            while (true) {
+                if (at >= end) return 0
+                if (have[at / PIECE]) {
+                    var i = at / PIECE
+                    while (i + 1 < have.size && have[i + 1]) i++
+                    return minOf(end, (i + 1) * PIECE) - at
+                }
+                failure?.let { throw it }
+                val left = until - System.currentTimeMillis()
+                if (left <= 0) throw java.io.IOException("Telegram did not send this part of the file")
+                (this as java.lang.Object).wait(left)
+            }
+        }
     }
+
+    private val windows = object : LinkedHashMap<String, Window>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Window>?): Boolean = size > KEPT
+    }
+    private val fetchers = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r, "tgmusic-fetch").apply { isDaemon = true } }
+    /** Requests to Telegram at the same time, over all readers. */
+    private val lanes = java.util.concurrent.Semaphore(6)
 
     @Synchronized
     private fun ensureStarted(): Int {
@@ -42,7 +84,11 @@ object FileServer {
     fun urlFor(file: TelegramClient.FileInfo): String {
         val port = ensureStarted()
         val key = "${file.id}"
+        if (files.size > 5000) files.clear()
         files[key] = file
+        // the player asks in a moment: the start is on its way by then
+        val start = window(file, 0, 0)
+        if (file.size > WINDOW) fetchers.execute { runCatching { start.await(0); window(file, 1) } }
         val ext = (file.fileName ?: "").substringAfterLast('.', "").lowercase().ifBlank { extFor(file.mime) }
         return "http://127.0.0.1:$port/f/$key.$ext"
     }
@@ -56,12 +102,31 @@ object FileServer {
         else -> "bin"
     }
 
-    private fun window(file: TelegramClient.FileInfo, index: Long): ByteArray {
+    /** The window, asked from Telegram when it is not here yet. [readAt]: a reader waits for the bytes there, so it comes in pieces, that one first. */
+    private fun window(file: TelegramClient.FileInfo, index: Long, readAt: Int = -1): Window {
         val key = "${file.id}:$index"
-        synchronized(windows) { windows[key]?.let { return it } }
-        val data = TgSession.client().downloadChunk(file, index * WINDOW, WINDOW)
-        synchronized(windows) { windows[key] = data }
-        return data
+        val from = index * WINDOW
+        val w: Window
+        synchronized(windows) {
+            windows[key]?.let { if (!it.failed()) return it }
+            w = Window(minOf(WINDOW.toLong(), file.size - from).toInt())
+            windows[key] = w
+        }
+        val step = if (readAt >= 0) PIECE else WINDOW
+        val pieces = (0 until w.size step step).toList()
+        val first = if (readAt >= 0) readAt / PIECE else 0
+        for (at in pieces.drop(first) + pieces.take(first)) fetchers.execute {
+            lanes.acquireUninterruptibly()
+            try {
+                val bytes = TgSession.client().downloadChunk(file, from + at, step)
+                w.put(at, bytes, bytes.size < step)
+            } catch (e: Exception) {
+                w.fail(e)
+            } finally {
+                lanes.release()
+            }
+        }
+        return w
     }
 
     private fun handle(socket: Socket) {
@@ -125,12 +190,20 @@ object FileServer {
         var pos = from
         while (pos <= to) {
             val index = pos / WINDOW
-            val data = window(file, index)
-            val offsetInWindow = (pos - index * WINDOW).toInt()
-            if (offsetInWindow >= data.size) break
-            val n = minOf((data.size - offsetInWindow).toLong(), to - pos + 1).toInt()
-            out.write(data, offsetInWindow, n)
-            pos += n
+            val w = window(file, index, (pos - index * WINDOW).toInt())
+            var ahead = false
+            while (pos <= to && pos / WINDOW == index) {
+                val at = (pos - index * WINDOW).toInt()
+                val ready = w.await(at)
+                if (ready <= 0) { out.flush(); return }
+                if (!ahead) {
+                    ahead = true
+                    for (next in index + 1..minOf(index + AHEAD, to / WINDOW)) window(file, next)
+                }
+                val n = minOf(ready.toLong(), to - pos + 1).toInt()
+                out.write(w.data, at, n)
+                pos += n
+            }
         }
         out.flush()
     }

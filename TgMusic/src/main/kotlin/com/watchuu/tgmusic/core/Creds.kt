@@ -11,7 +11,12 @@ object Creds {
 
     fun init(context: Context) {
         if (prefs == null) prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        if (dir == null) dir = context.applicationContext.filesDir
     }
+
+    /** The app's own folder for files that are too big for the settings. */
+    var dir: java.io.File? = null
+        private set
 
     fun ready(): Boolean = prefs != null
 

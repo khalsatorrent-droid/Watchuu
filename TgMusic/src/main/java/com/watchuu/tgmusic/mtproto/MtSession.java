@@ -14,9 +14,13 @@ import java.util.List;
  * One MTProto connection to one datacenter: TCP "intermediate" transport, the
  * authorization key exchange, and the encrypted request/response loop.
  *
- * Requests are strictly sequential ({@link #call} is synchronized). That keeps the protocol
- * state (salt, sequence numbers, acknowledgements) trivial, and every use in this app is
- * "send one thing, wait for its answer".
+ * Any number of threads may {@link #call} at the same time: each request goes out at once and one
+ * reader thread hands every answer to the request it belongs to. (Requests used to wait for each
+ * other: seven bots that were watched at the same time took seven round trips per look, and a
+ * button press held all of them up until the bot had answered it.)
+ *
+ * The connection closes itself after {@link #IDLE_MS} without a request, so an idle phone keeps
+ * nothing open, and a connection a router has silently dropped is not used for the next request.
  */
 public final class MtSession {
 
@@ -107,10 +111,50 @@ public final class MtSession {
     private long sessionId;
     private int seqNo;
     private long lastMsgId;
-    private long timeOffsetMs;
+    private volatile long timeOffsetMs;
     private boolean initDone;
     private final List<Long> pendingAcks = new ArrayList<>();
     private volatile boolean closed;
+
+    /** Requests on the way, by the id of the message that carries them. Guarded by this. */
+    private final java.util.Map<Long, Waiter> pending = new java.util.HashMap<>();
+    private volatile long lastUse;
+    private volatile long lastData;
+    private boolean pinged;
+    private boolean unsure;
+    private boolean wantUpdates;
+    private boolean updatesAsked;
+    private volatile Pushes pushes;
+
+    static final long IDLE_MS = 75_000L;
+    /** How often the reader looks up from the socket: idle connection, dead connection. */
+    private static final int TICK_MS = 1_000;
+    /** Nothing at all came for this long although answers are due: ask with a ping, after as long again the connection is dead. */
+    private static final long QUIET_MS = 8_000L;
+    /** A connection that was idle this long may have been dropped by a router without a word: no answer soon means a new one. */
+    private static final long MAYBE_DEAD_MS = 20_000L;
+    private static final long FIRST_ANSWER_MS = 3_000L;
+    private static final long ANSWER_MS = 60_000L;
+
+    /** Told about every message Telegram sends on its own (a new or edited message). */
+    public interface Pushes {
+        /** @param userId the chat it belongs to, or 0 when that is not known */
+        void pushed(long userId);
+    }
+
+    /** One request and, later, its answer. */
+    private static final class Waiter {
+        final byte[] query;
+        /** False: sent and forgotten (a button press); the connection is not kept or doubted because of it. */
+        final boolean awaited;
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        volatile Tl.Obj value;
+        volatile RpcException error;
+        volatile IOException failure;
+        int resends;
+        Waiter(byte[] query, boolean awaited) { this.query = query; this.awaited = awaited; }
+        void fail(IOException e) { failure = e; done.countDown(); }
+    }
 
     public MtSession(int dc, int apiId, KeyStore keys, Log log) {
         if (dc < 1 || dc > 5) throw new IllegalArgumentException("unknown dc " + dc);
@@ -122,15 +166,32 @@ public final class MtSession {
 
     public int dc() { return dc; }
 
-    public synchronized void close() {
+    /** From now on [p] hears about new messages; Telegram is asked to send them on every connection of this session. */
+    public synchronized void listen(Pushes p) {
+        pushes = p;
+        wantUpdates = p != null;
+    }
+
+    public void close() {
         closed = true;
-        closeSocket();
+        try { Socket s = socket; if (s != null) s.close(); } catch (IOException ignored) { }
+        synchronized (this) { drop(new IOException("session closed")); }
     }
 
     private void closeSocket() {
         try { if (socket != null) socket.close(); } catch (IOException ignored) { }
         socket = null; in = null; out = null;
         initDone = false;
+        updatesAsked = false;
+        pinged = false;
+    }
+
+    /** Closes the connection and lets the requests that were on it start again (or fail) with [why]. */
+    private synchronized void drop(IOException why) {
+        closeSocket();
+        List<Waiter> all = new ArrayList<>(pending.values());
+        pending.clear();
+        for (Waiter w : all) w.fail(why);
     }
 
     // ================================================================== transport
@@ -172,7 +233,7 @@ public final class MtSession {
                 // the first try gets the full ten seconds, later ones fail faster so a filtered network
                 // does not hold the caller for minutes
                 s.connect(new InetSocketAddress(host, port), attempt++ == 0 ? 10000 : 5000);
-                s.setSoTimeout(45000);
+                s.setSoTimeout(20000);
                 s.setTcpNoDelay(true);
                 socket = s;
                 in = new DataInputStream(new java.io.BufferedInputStream(s.getInputStream(), 65536));
@@ -200,9 +261,13 @@ public final class MtSession {
         out.flush();
     }
 
-    private byte[] readPacket() throws IOException {
+    private byte[] readPacket() throws IOException { return readPacket(in, -1); }
+
+    /** [first]: the first byte of the packet when it has already been read, else -1. */
+    private static byte[] readPacket(DataInputStream in, int first) throws IOException {
         byte[] hdr = new byte[4];
-        in.readFully(hdr);
+        if (first < 0) in.readFully(hdr);
+        else { hdr[0] = (byte) first; in.readFully(hdr, 1, 3); }
         int n = (hdr[0] & 0xff) | ((hdr[1] & 0xff) << 8) | ((hdr[2] & 0xff) << 16) | ((hdr[3] & 0xff) << 24);
         if (n == 4) {
             byte[] code = new byte[4];
@@ -340,21 +405,36 @@ public final class MtSession {
 
     private void ensureReady() throws IOException {
         if (closed) throw new IOException("session closed");
-        if (socket == null) {
+        boolean fresh = socket == null;
+        if (fresh) {
             connect();
             initDone = false;
             seqNo = 0;
             pendingAcks.clear();
             sessionId = new java.util.Random(System.nanoTime() ^ Crypto.RNG.nextLong()).nextLong();
         }
-        if (authKey == null) {
-            byte[] saved = keys.loadKey(dc);
-            if (saved != null && saved.length == 256) {
-                authKey = new Crypto.AuthKey(saved);
-                salt = 0L; // the first bad_server_salt gives the real one
-            } else {
-                exchange();
+        try {
+            if (authKey == null) {
+                byte[] saved = keys.loadKey(dc);
+                if (saved != null && saved.length == 256) {
+                    authKey = new Crypto.AuthKey(saved);
+                    salt = 0L; // the first bad_server_salt gives the real one
+                } else {
+                    exchange();
+                }
             }
+        } catch (IOException | RuntimeException e) {
+            closeSocket(); // half an exchange: the next request starts from the beginning
+            throw e;
+        }
+        if (fresh) {
+            lastData = lastUse = System.currentTimeMillis();
+            final Socket mine = socket;
+            final DataInputStream from = in;
+            mine.setSoTimeout(TICK_MS);
+            Thread t = new Thread(() -> readLoop(mine, from), "tg-dc" + dc);
+            t.setDaemon(true);
+            t.start();
         }
     }
 
@@ -366,7 +446,7 @@ public final class MtSession {
     public synchronized void forgetKey() {
         authKey = null;
         keys.dropKey(dc);
-        closeSocket();
+        drop(new IOException("the key was forgotten"));
     }
 
     private byte[] wrapInit(byte[] query) {
@@ -406,84 +486,188 @@ public final class MtSession {
     }
 
     /** Sends one request and returns its decoded result; throws {@link RpcException} on RPC errors. */
-    public synchronized Tl.Obj call(Tl.Obj request) throws IOException {
+    public Tl.Obj call(Tl.Obj request) throws IOException {
         return call(Tl.encode(request));
     }
 
-    public synchronized Tl.Obj call(byte[] queryBytes) throws IOException {
+    public Tl.Obj call(byte[] queryBytes) throws IOException {
         IOException failure = null;
         for (int attempt = 0; attempt < 2; attempt++) {
+            Waiter w;
             try {
-                return callOnce(queryBytes);
-            } catch (TransportError e) {
-                if (e.code == -404) {
-                    log.d("dc" + dc + ": server does not know the auth key");
-                    forgetKey();
-                    failure = e;
-                    continue;
+                w = send(queryBytes, true);
+                if (!w.done.await(ANSWER_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    forget(w);
+                    throw new IOException("request timed out");
                 }
-                throw e;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new java.io.InterruptedIOException("stopped");
             } catch (IOException e) {
                 log.d("dc" + dc + ": connection problem: " + e.getMessage());
-                closeSocket();
+                if (closed) throw e;
                 failure = e;
+                continue;
             }
+            if (w.error != null) throw w.error;
+            if (w.failure == null) return w.value;
+            failure = w.failure;
+            if (closed) throw failure;
         }
         throw failure;
     }
 
-    private Tl.Obj callOnce(byte[] queryBytes) throws IOException {
+    /** Connects now (when it is not connected already), so the first request does not have to wait for it. */
+    public synchronized void open() throws IOException {
+        boolean old = socket != null && System.currentTimeMillis() - lastData > MAYBE_DEAD_MS;
+        if (old && !busy()) closeSocket(); // idle for a while: a new one now rather than doubts about it later
         ensureReady();
-        flushAcks();
-        byte[] body = initDone ? queryBytes : wrapInit(queryBytes);
-        long msgId = newMsgId();
-        sendEncrypted(msgId, nextSeq(true), body);
-        int resends = 0;
-        long deadline = System.currentTimeMillis() + 60000;
-        while (true) {
-            if (System.currentTimeMillis() > deadline) throw new IOException("request timed out");
-            byte[] plain;
-            try {
-                plain = Crypto.decryptMessage(authKey, readPacket());
-            } catch (IllegalStateException e) {
-                throw new IOException("bad server packet: " + e.getMessage());
-            }
-            Tl.Reader r = new Tl.Reader(plain);
-            r.readLong();                   // salt
-            long sess = r.readLong();
-            long serverMsgId = r.readLong();
-            int seq = r.readInt();
-            int len = r.readInt();
-            if (sess != sessionId || len < 0 || len > r.remaining()) continue;
-            if ((seq & 1) == 1) pendingAcks.add(serverMsgId);
-            byte[] data = Crypto.slice(plain, r.position(), r.position() + len);
+        lastUse = System.currentTimeMillis();
+        try { askForUpdates(); } catch (IOException e) { drop(e); throw e; }
+    }
 
-            Result res = new Result();
-            handle(data, serverMsgId, msgId, res);
-            if (res.resendReason != null) {
-                if (++resends > 5) throw new IOException("too many resends (" + res.resendReason + ")");
-                log.d("dc" + dc + ": resending (" + res.resendReason + ")");
-                msgId = newMsgId();
-                sendEncrypted(msgId, nextSeq(true), initDone ? queryBytes : wrapInit(queryBytes));
-                continue;
+    /** Telegram sends new messages by itself only to a connection that has asked for its state once. Guarded by this. */
+    private void askForUpdates() throws IOException {
+        if (!wantUpdates || updatesAsked) return;
+        updatesAsked = true;
+        transmit(new Waiter(Tl.encode(Tl.obj("updates.getState")), false));
+    }
+
+    /** Sends a request whose answer nobody needs to wait for. */
+    public void post(Tl.Obj request) throws IOException { send(Tl.encode(request), false); }
+
+    private Waiter send(byte[] query, boolean awaited) throws IOException {
+        Waiter w = new Waiter(query, awaited);
+        synchronized (this) {
+            ensureReady();
+            startOfWork();
+            try {
+                flushAcks();
+                transmit(w);
+                askForUpdates();
+            } catch (IOException e) {
+                pending.values().remove(w);
+                drop(e);
+                throw e;
             }
-            if (res.done) {
-                initDone = true;
-                try { flushAcks(); } catch (IOException ignored) { }
-                if (res.error != null) throw res.error;
-                return res.value;
+        }
+        return w;
+    }
+
+    /** Before the first request after a pause. Guarded by this. */
+    private void startOfWork() {
+        if (busy()) return;
+        long now = System.currentTimeMillis();
+        unsure = now - lastData > MAYBE_DEAD_MS;
+        lastData = now;
+        pinged = false;
+    }
+
+    /** Whether somebody waits for an answer. Guarded by this. */
+    private boolean busy() {
+        for (Waiter w : pending.values()) if (w.awaited) return true;
+        return false;
+    }
+
+    private synchronized void forget(Waiter w) { pending.values().remove(w); }
+
+    /** Guarded by this. */
+    private void transmit(Waiter w) throws IOException {
+        lastUse = System.currentTimeMillis();
+        long msgId = newMsgId();
+        pending.put(msgId, w);
+        sendEncrypted(msgId, nextSeq(true), initDone ? w.query : wrapInit(w.query));
+    }
+
+    // ================================================================== reading
+
+    private void readLoop(Socket mine, DataInputStream from) {
+        IOException why = new IOException("connection closed");
+        long looked = System.currentTimeMillis();
+        try {
+            while (true) {
+                // (a busy account gets something pushed every second: the idle check must not wait for a pause)
+                if (System.currentTimeMillis() - looked > 5 * TICK_MS) {
+                    looked = System.currentTimeMillis();
+                    if (!tick(mine)) return;
+                }
+                int first;
+                try {
+                    first = from.read();
+                } catch (java.net.SocketTimeoutException e) {
+                    if (tick(mine)) continue;
+                    return;
+                }
+                if (first < 0) break;
+                mine.setSoTimeout(20_000);
+                byte[] packet = readPacket(from, first);
+                mine.setSoTimeout(TICK_MS);
+                lastData = System.currentTimeMillis();
+                received(mine, packet);
             }
+        } catch (TransportError e) {
+            why = e;
+            if (e.code == -404) {
+                log.d("dc" + dc + ": server does not know the auth key");
+                synchronized (this) { if (socket == mine) { authKey = null; keys.dropKey(dc); } }
+            }
+        } catch (IOException e) {
+            why = e;
+        } catch (RuntimeException e) {
+            why = new IOException("bad server packet: " + e.getMessage());
+        }
+        synchronized (this) { if (socket == mine) drop(why); }
+        try { mine.close(); } catch (IOException ignored) { }
+    }
+
+    /** Nothing arrived for a while. False when the connection has been given up. */
+    private synchronized boolean tick(Socket mine) throws IOException {
+        if (socket != mine) return false;
+        long now = System.currentTimeMillis();
+        if (!busy()) {
+            if (now - lastUse < IDLE_MS) { flushAcks(); return true; }
+            closeSocket();
+            return false;
+        }
+        if (unsure && now - lastData >= FIRST_ANSWER_MS) throw new IOException("the connection had been dropped");
+        if (now - lastData < QUIET_MS) return true;
+        if (pinged) throw new IOException("no answer from Telegram");
+        pinged = true;
+        lastData = now; // the ping gets as long again
+        sendEncrypted(newMsgId(), nextSeq(true), Tl.encode(Tl.obj("ping").put("ping_id", now)));
+        return true;
+    }
+
+    private void received(Socket mine, byte[] packet) throws IOException {
+        Crypto.AuthKey k;
+        synchronized (this) { if (socket != mine) return; k = authKey; }
+        if (k == null) return;
+        byte[] plain;
+        try {
+            plain = Crypto.decryptMessage(k, packet);
+        } catch (IllegalStateException e) {
+            throw new IOException("bad server packet: " + e.getMessage());
+        }
+        Tl.Reader r = new Tl.Reader(plain);
+        r.readLong();                   // salt
+        long sess = r.readLong();
+        long serverMsgId = r.readLong();
+        int seq = r.readInt();
+        int len = r.readInt();
+        synchronized (this) {
+            pinged = false;
+            unsure = false;
+            if (sess != sessionId || len < 0 || len > r.remaining()) return;
+            if ((seq & 1) == 1) pendingAcks.add(serverMsgId);
+        }
+        handle(Crypto.slice(plain, r.position(), r.position() + len), serverMsgId);
+        synchronized (this) {
+            // the acknowledgements travel with the next request; without one they go by themselves
+            if (socket == mine && (!busy() || pendingAcks.size() >= 16)) flushAcks();
         }
     }
 
-    private static final class Result {
-        boolean done;
-        Tl.Obj value;
-        RpcException error;
-        String resendReason;
-    }
-
-    private void handle(byte[] data, long serverMsgId, long ourMsgId, Result res) throws IOException {
+    private void handle(byte[] data, long serverMsgId) throws IOException {
         if (data.length < 4) return;
         Tl.Reader r = new Tl.Reader(data);
         int id = r.readInt();
@@ -494,70 +678,115 @@ public final class MtSession {
                 int seq = r.readInt();
                 int bytes = r.readInt();
                 byte[] inner = r.readRaw(bytes);
-                if ((seq & 1) == 1) pendingAcks.add(mid);
-                handle(inner, mid, ourMsgId, res);
-                if (res.done || res.resendReason != null) return;
+                if ((seq & 1) == 1) synchronized (this) { pendingAcks.add(mid); }
+                handle(inner, mid);
             }
             return;
         }
         if (id == 0xf35c6d01) { // rpc_result
-            long req = r.readLong();
-            if (req != ourMsgId) return;
+            Waiter w;
+            synchronized (this) { w = pending.remove(r.readLong()); }
+            if (w == null) return;
+            RpcException error = null;
             try {
                 Object v = r.readBoxed();
                 if (v instanceof Tl.Obj && ((Tl.Obj) v).is("rpc_error")) {
                     Tl.Obj e = (Tl.Obj) v;
-                    res.error = new RpcException(e.i("error_code"), e.str("error_message"));
+                    error = new RpcException(e.i("error_code"), e.str("error_message"));
                 } else if (v instanceof Tl.Obj) {
-                    res.value = (Tl.Obj) v;
+                    w.value = (Tl.Obj) v;
                 } else {
                     // Bool / Vector results: wrap so the caller always gets an Obj
-                    res.value = Tl.obj("value").put("value", v);
+                    w.value = Tl.obj("value").put("value", v);
                 }
             } catch (RuntimeException e) {
-                res.error = new RpcException(-1, "UNREADABLE_RESPONSE " + e.getMessage());
+                error = new RpcException(-1, "UNREADABLE_RESPONSE " + e.getMessage());
             }
-            res.done = true;
+            if (error == null) synchronized (this) { initDone = true; }
+            w.error = error;
+            w.done.countDown();
             return;
         }
         Tl.Obj m;
         try {
             m = new Tl.Reader(data).readObj();
         } catch (RuntimeException e) {
-            return; // an update this build does not understand; nothing waits on it
+            told(0); // an update this build does not understand: whoever waits for a message looks for itself
+            return;
         }
         switch (m.name) {
             case "new_session_created":
-                salt = m.l("server_salt");
+                synchronized (this) { salt = m.l("server_salt"); }
                 break;
             case "bad_server_salt":
-                salt = m.l("new_server_salt");
-                if (m.l("bad_msg_id") == ourMsgId) res.resendReason = "new server salt";
+                synchronized (this) { salt = m.l("new_server_salt"); }
+                again(m.l("bad_msg_id"), "new server salt");
                 break;
             case "bad_msg_notification": {
                 int code = m.i("error_code");
-                if (code == 16 || code == 17) {
-                    timeOffsetMs = (serverMsgId >> 32) * 1000L - System.currentTimeMillis();
-                    lastMsgId = 0;
-                }
-                if (m.l("bad_msg_id") == ourMsgId) {
-                    if (code == 16 || code == 17 || code == 32 || code == 33 || code == 48) {
-                        if (code == 32) seqNo += 64;
-                        if (code == 33) seqNo = Math.max(0, seqNo - 16);
-                        res.resendReason = "bad_msg_notification " + code;
-                    } else {
-                        throw new IOException("bad_msg_notification " + code);
+                synchronized (this) {
+                    if (code == 16 || code == 17) {
+                        timeOffsetMs = (serverMsgId >> 32) * 1000L - System.currentTimeMillis();
+                        lastMsgId = 0;
                     }
+                    if (code == 32) seqNo += 64;
+                    if (code == 33) seqNo = Math.max(0, seqNo - 16);
+                }
+                if (code == 16 || code == 17 || code == 32 || code == 33 || code == 48) {
+                    again(m.l("bad_msg_id"), "bad_msg_notification " + code);
+                } else {
+                    Waiter w;
+                    synchronized (this) { w = pending.remove(m.l("bad_msg_id")); }
+                    if (w != null) w.fail(new IOException("bad_msg_notification " + code));
                 }
                 break;
             }
+            case "pong": case "msgs_ack": case "msg_detailed_info": case "msg_new_detailed_info": case "future_salts":
+                break;
             default:
+                told(chatOf(m));
                 break;
         }
     }
 
+    /** The server refused a message for a reason that is put right by now: the request goes out again. */
+    private synchronized void again(long badMsgId, String reason) throws IOException {
+        Waiter w = pending.remove(badMsgId);
+        if (w == null || socket == null) return;
+        if (++w.resends > 5) { w.fail(new IOException("too many resends (" + reason + ")")); return; }
+        log.d("dc" + dc + ": resending (" + reason + ")");
+        transmit(w);
+    }
+
+    private void told(long userId) {
+        Pushes p = pushes;
+        if (p != null && userId >= 0) p.pushed(userId);
+    }
+
+    /** The private chat an update is about; 0 when it may be any, -1 when it is no message at all. */
+    private static long chatOf(Tl.Obj u) {
+        if (u.is("updateShortMessage")) return u.l("user_id");
+        if (u.is("updateShort")) return chatOf(u.obj("update") == null ? Tl.obj("none") : u.obj("update"));
+        if (u.is("updateNewMessage") || u.is("updateEditMessage")) {
+            Tl.Obj m = u.obj("message");
+            Tl.Obj peer = m == null ? null : m.obj("peer_id");
+            return peer == null ? 0 : peer.is("peerUser") ? peer.l("user_id") : -1;
+        }
+        if (u.is("updates") || u.is("updatesCombined")) {
+            long found = -1;
+            for (Tl.Obj x : u.objs("updates")) {
+                long c = chatOf(x);
+                if (c < 0) continue;
+                if (found >= 0 && found != c) return 0;
+                found = c;
+            }
+            return found;
+        }
+        return u.is("updatesTooLong") ? 0 : -1;
+    }
+
     /** Server time as the connection sees it, seconds. */
-    public synchronized long serverTimeSeconds() {
+    public long serverTimeSeconds() {
         return (System.currentTimeMillis() + timeOffsetMs) / 1000L;
     }
 }

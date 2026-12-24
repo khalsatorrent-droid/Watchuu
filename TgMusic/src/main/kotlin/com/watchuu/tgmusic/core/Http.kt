@@ -87,11 +87,13 @@ object Http {
                 if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
                 if (body != null) doOutput = true
             }
+            var whole = false
             try {
                 if (body != null) conn.outputStream.use { it.write(body) }
                 val code = conn.responseCode
                 val raw = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                var bytes = raw?.use { readAll(it, conn.contentEncoding) } ?: ByteArray(0)
+                val bytes = raw?.use { readAll(it, conn.contentEncoding) } ?: ByteArray(0)
+                whole = true
 
                 // Keep the WebView jar in sync with what the provider set.
                 runCatching {
@@ -110,7 +112,8 @@ object Http {
                 }
                 return Res(code, String(bytes, Charsets.UTF_8), conn.headerFields ?: emptyMap(), current)
             } finally {
-                conn.disconnect()
+                // an answer read to its end leaves the connection for the next request (no new handshake)
+                if (!whole) conn.disconnect()
             }
         }
     }

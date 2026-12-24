@@ -135,17 +135,22 @@ object Deezer : MusicProvider {
         val out = ArrayList<Hit>()
         val encoded = java.net.URLEncoder.encode(query, "UTF-8")
 
-        get("/search?q=$encoded&limit=$limit")?.array("data")?.objects()?.forEach { item ->
+        val (songs, albums, artists) = com.watchuu.tgmusic.core.Together.songsFirst(
+            { get("/search?q=$encoded&limit=$limit") },
+            { get("/search/album?q=$encoded&limit=10") },
+            { get("/search/artist?q=$encoded&limit=10") },
+        )
+        songs?.array("data")?.objects()?.forEach { item ->
             trackOf(item)?.let { t ->
                 out.add(Hit(Hit.Kind.TRACK, t.title, t.artistLine, t.cover, Links.track(id, t.id), track = t))
             }
         }
-        get("/search/album?q=$encoded&limit=10")?.array("data")?.objects()?.forEach { item ->
+        albums?.array("data")?.objects()?.forEach { item ->
             albumOf(item)?.let { a ->
                 out.add(Hit(Hit.Kind.ALBUM, a.title, a.artists.joinToString(", "), a.cover, Links.album(id, a.id), album = a))
             }
         }
-        get("/search/artist?q=$encoded&limit=10")?.array("data")?.objects()?.forEach { item ->
+        artists?.array("data")?.objects()?.forEach { item ->
             val artistId = item.optStringOrNull("id") ?: return@forEach
             val artist = Artist(
                 provider = id,

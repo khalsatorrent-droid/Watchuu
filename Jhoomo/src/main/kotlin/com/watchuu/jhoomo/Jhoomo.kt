@@ -82,6 +82,7 @@ class JhoomoProvider : MainAPI() {
     }
 
     private fun card(hit: Hit): SearchResponse {
+        if (hitCache.size > 2_000) hitCache.clear()
         hitCache[hit.url] = hit
         val shown = if (hit.kind == Hit.Kind.TRACK) withArtist(hit.title, hit.subtitle) else hit.title
         return newMovieSearchResponse(shown, hit.url, TvType.Music, false) { posterUrl = hit.cover }
@@ -119,7 +120,8 @@ class JhoomoProvider : MainAPI() {
         val parsed = Links.parse(url) ?: return null
         return when (parsed.kind) {
             "track" -> {
-                val track = runCatching { saavn.track(parsed.id) }.getOrNull() ?: hitCache[url]?.track ?: return null
+                // the search result already holds everything about the song
+                val track = hitCache[url]?.track ?: runCatching { saavn.track(parsed.id) }.getOrNull() ?: return null
                 val episode = newEpisode(episodeData(track), {
                     this.name = withArtist(track.title, track.artistLine)
                     this.posterUrl = track.cover

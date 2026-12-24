@@ -71,13 +71,57 @@ object TgSession {
     private val cache = ConcurrentHashMap<String, Pair<Long, TelegramClient.FileInfo>>()
     private const val CACHE_MS = 20 * 60 * 1000L
 
-    private fun isAudio(f: TelegramClient.FileInfo): Boolean {
+    internal fun isAudio(f: TelegramClient.FileInfo): Boolean {
         val mime = (f.mime ?: "").lowercase()
         if (mime.startsWith("audio/")) return true
         val name = (f.fileName ?: "").lowercase()
         val ext = name.substringAfterLast('.', "")
         return ext in setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "alac", "wma")
     }
+
+    /**
+     * Gets everything ready for the next song while the search results are still being looked at: the connection, and the
+     * lists of what the bots have already sent. Nothing is sent to a bot. Returns at once.
+     */
+    fun warmUp(bots: List<Bot>) {
+        if (!isLoggedIn() || !hasApiKeys() || bots.isEmpty()) return
+        ChatIndex.pool.execute {
+            try {
+                val c = client()
+                c.warmUp()
+                val now = System.currentTimeMillis()
+                synchronized(this) { if (now - warmedAt < 30_000L) return@execute; warmedAt = now }
+                // two chats at a time, so a first reading of long chats never gets in the way of a song being asked for
+                val left = java.util.concurrent.ConcurrentLinkedQueue(bots)
+                repeat(2) {
+                    ChatIndex.pool.execute {
+                        while (true) {
+                            val bot = left.poll() ?: break
+                            try {
+                                val peer = c.resolvePeer(bot.username)
+                                val chat = ChatIndex.of(bot.username)
+                                chat.update(c, peer)
+                                while (!chat.complete) chat.readOlder(c, peer)
+                                chat.save()
+                            } catch (e: Throwable) {
+                                Diag.log("tg", "${bot.handle}: reading the chat stopped: ${e.message}")
+                            }
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                Diag.log("tg", "warm up: ${e.message}")
+            }
+        }
+    }
+
+    private var warmedAt = 0L
+
+    /** Signed out: the lists of what the bots have sent go as well. */
+    fun forgetChats() { cache.clear(); ChatIndex.forget() }
+
+    /** A second message for a bot, worked out while the first one is already on its way. Null: not known yet, "": there is none. */
+    class Later { @Volatile var text: String? = null }
 
     /**
      * Sends [text] to [bot] and waits for the audio file it answers with. Blocking; call it off the main thread.
@@ -90,53 +134,69 @@ object TgSession {
         title: String = "",
         durationMs: Long = 0L,
         stop: java.util.concurrent.atomic.AtomicBoolean? = null,
-        thenText: String = "",
+        then: Later? = null,
     ): TelegramClient.FileInfo {
-        val key = bot.username.lowercase() + "|" + text + "|" + thenText + "|" + artist.lowercase()
+        val key = bot.username.lowercase() + "|" + text + "|" + artist.lowercase()
         cache[key]?.let { (at, f) -> if (System.currentTimeMillis() - at < CACHE_MS) return f }
 
         val c = client()
         val peer = c.resolvePeer(bot.username)
-        var before = c.latestMessageId(peer)
-        if (before == 0) {
-            // a bot that has never been spoken to usually wants /start first
-            c.sendText(peer, "/start")
-            Thread.sleep(2500)
-            before = c.latestMessageId(peer)
+        val known = "tg.started." + bot.username.lowercase()
+        if (!Creds.has(known)) {
+            if (c.latestMessageId(peer) == 0) {
+                // a bot that has never been spoken to usually wants /start first
+                c.sendText(peer, "/start")
+                Thread.sleep(2500)
+            }
+            Creds.set(known, "1")
         }
         Diag.log("tg", "-> ${bot.handle}: $text")
-        c.sendText(peer, text)
-        if (thenText.isNotBlank()) {
-            // a second message after the search, e.g. the Spotify link
-            Thread.sleep(3000)
-            Diag.log("tg", "-> ${bot.handle}: $thenText")
-            c.sendText(peer, thenText)
-        }
+        var mark = c.newsMark(peer)
+        // everything after our own message is the bot's answer to it
+        val before = c.sendText(peer, text).let { if (it > 0) it else c.newestOwnMessageId(peer) }
+        val asked = System.currentTimeMillis()
 
-        var deadline = System.currentTimeMillis() + bot.waitSeconds * 1000L
+        var deadline = asked + bot.waitSeconds * 1000L
         // a bot that keeps working ("Searching…", then a result list) gets more time, up to this cap
-        val hardStop = System.currentTimeMillis() + maxOf(150, bot.waitSeconds) * 1000L
+        val hardStop = asked + maxOf(150, bot.waitSeconds) * 1000L
         val signatures = HashMap<Int, String>()
         val pressed = HashSet<Int>()
+        var second = then
         var lastText = ""
         var matchedArtist = ""
         var lastNoButtons = -1
-        while (System.currentTimeMillis() < deadline) {
+        while (true) {
             if (stop?.get() == true) throw TelegramClient.TgError("${bot.handle} stopped: another bot already delivered")
-            Thread.sleep(1000)
+            val now = System.currentTimeMillis()
+            if (now >= deadline) break
+            // a second message after the search, e.g. the Spotify link
+            second?.text?.let { more ->
+                if (more.isBlank()) second = null
+                else if (now - asked >= SECOND_MESSAGE_MS) {
+                    Diag.log("tg", "-> ${bot.handle}: $more")
+                    c.sendText(peer, more)
+                    second = null
+                    deadline = minOf(maxOf(deadline, now + bot.waitSeconds * 1000L), hardStop)
+                }
+            }
+            // Telegram says when a message comes; looking anyway is the safety net (and the way until it has said so once)
+            val pause = if (c.hearsNews()) 1_500L else if (now - asked < 20_000L) 700L else 1_000L
+            c.awaitNews(peer, mark, if (second != null) minOf(pause, 700L) else pause)
+            mark = c.newsMark(peer)
+            if (stop?.get() == true) continue
             val messages = c.incomingSince(peer, before, bot.username)
+            // a picture that gets its buttons edited in a moment later: read those messages again by id
+            val bare = if (bot.button.isBlank()) emptyList() else messages.filter { it.id !in pressed && it.buttons.isEmpty() && it.file == null }.map { it.id }
+            val again = if (bare.isEmpty()) emptyMap() else try { c.refetch(bare, bot.username) } catch (e: Throwable) { emptyMap<Int, TelegramClient.BotMessage>() }
             for (listed in messages) {
-                // a picture that gets its buttons edited in a moment later: read that message again by id
-                val m = if (bot.button.isNotBlank() && listed.id !in pressed && listed.buttons.isEmpty() && listed.file == null) {
-                    try { c.refetch(peer, listed.id, bot.username) } catch (e: Throwable) { null } ?: listed
-                } else listed
+                val m = again[listed.id] ?: listed
                 val file = m.file
                 val mt = m.text ?: ""
                 // a message that appears or is edited (e.g. "Searching…" turning into a list of results) shows the bot is alive
                 val sig = mt + "|" + m.buttons.joinToString("|") + "|" + (file != null) + "|" + m.markup + "|" + m.media
                 if (signatures.put(m.id, sig) != sig) {
                     if (signatures.size > 1 || sig.length > 3) {
-                        Diag.log("tg", "${bot.handle}: message ${m.id} now: \"${mt.take(80).replace('\n', ' ')}\" markup=${m.markup} media=${m.media} buttons=${m.buttons.take(8)} kinds=${m.kinds.take(4)}")
+                        Diag.log("tg", "${bot.handle}: message ${m.id} now: \"${mt.take(80).replace('\n', ' ')}\" markup=${m.markup} media=${m.media} buttons=${m.buttons.take(8)} kinds=${m.kinds.take(8)}")
                     }
                     deadline = minOf(maxOf(deadline, System.currentTimeMillis() + bot.waitSeconds * 1000L), hardStop)
                 }
@@ -158,7 +218,8 @@ object TgSession {
                         Diag.log("tg", "<- ${bot.handle}: rejected, $why")
                         throw TelegramClient.TgError("${bot.handle} sent a different song: $why")
                     }
-                    Diag.log("tg", "<- ${bot.handle}: ${file.fileName ?: "file"} ${file.mime} ${file.size / 1024} KiB")
+                    Diag.log("tg", "<- ${bot.handle}: ${file.fileName ?: "file"} ${file.mime} ${file.size / 1024} KiB after ${System.currentTimeMillis() - asked} ms")
+                    if (cache.size > 300) cache.clear()
                     cache[key] = System.currentTimeMillis() to file
                     return file
                 }
@@ -186,6 +247,9 @@ object TgSession {
         throw TelegramClient.TgError("${bot.handle} did not send a file within ${bot.waitSeconds}s.$hint")
     }
 
+    /** How long after the first message a bot gets its second one. */
+    private const val SECOND_MESSAGE_MS = 3_000L
+
     private val TABS = setOf("tracks", "track", "albums", "album", "artists", "artist", "playlists", "playlist", "songs")
 
     /** Result lists often start with Tracks | Albums tabs; "*" skips those and presses the first real result. */
@@ -198,57 +262,62 @@ object TgSession {
      * delivery, but with the title and an artist actually present in the file's tags or name). Lossless first,
      * then the biggest. Null when the chat holds nothing that matches.
      */
-    fun findInHistory(bot: Bot, title: String, artist: String, durationMs: Long): TelegramClient.FileInfo? {
+    fun findInHistory(bot: Bot, title: String, artist: String, durationMs: Long, stop: java.util.concurrent.atomic.AtomicBoolean? = null): TelegramClient.FileInfo? {
         val c = client()
         val peer = c.resolvePeer(bot.username)
-        var best: TelegramClient.FileInfo? = null
+        val chat = ChatIndex.of(bot.username)
+        chat.update(c, peer)
+        var best: ChatIndex.Entry? = null
         val done = HashSet<Int>()
-        var seen = 0
-        var skipped = 0
-        // newest first, up to HISTORY_FILES files each from the chat's music and its plain documents (a bot's FLAC
-        // often has no audio tags and is only listed among the documents); a lossless match ends the scan at once
-        for (documents in listOf(false, true)) {
-          var offset = 0
-          var seenKind = 0
-          while (seenKind < HISTORY_FILES) {
-            val page = c.audioPage(peer, offset, bot.username, documents)
-            if (page.isEmpty()) break
-            offset = page.minOf { it.id }
-            for (m in page) {
-                val f = m.file ?: continue
-                if (!done.add(m.id)) continue
-                seenKind++
-                seen++
-                if (!isAudio(f)) continue
-                val named = tokens("${f.title ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}")
-                if (named.isEmpty() && title.isNotBlank()) continue // nothing to recognise it by
-                // a tag like "Unknown artist" says nothing: read the artist from the caption and file name instead
-                val tagged = f.performer?.takeIf { it.isNotBlank() && !it.contains("unknown", true) }
-                val who = tagged ?: "${m.text ?: ""} ${f.title ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}"
-                if (artist.isNotBlank() && artistMatch(artist, who) < MIN_ARTIST_MATCH) {
-                    if (skipped++ < 3) Diag.log("tg", "${bot.handle} history: skipped \"${f.fileName}\", artist \"$who\" vs \"$artist\"")
-                    continue
-                }
-                val wrong = wrongSong(title, durationMs, f)
-                if (wrong != null) {
-                    if (skipped++ < 3) Diag.log("tg", "${bot.handle} history: skipped \"${f.fileName}\", $wrong")
-                    continue
-                }
-                val cur = best
-                if (isLossless(f, durationMs)) {
-                    Diag.log("tg", "<- ${bot.handle}: already has \"${f.title ?: f.fileName}\" in the chat (lossless, scanned $seen)")
+        val skipped = IntArray(1)
+        // a title of ordinary length must be there word for word: a look at the plain text rules out nearly every file
+        val words = tokens(title.replace(Regex("[(\\[].*?[)\\]]"), " ")).takeIf { it.size in 1..19 }.orEmpty()
+        // what is known first, newest first; then page by page further back, for as far as that has not been read yet.
+        // A lossless match ends it at once
+        while (true) {
+            for (e in chat.entries()) {
+                if (!done.add(e.file.messageId) || words.any { it !in e.names } || !isSong(e, bot, title, artist, durationMs, skipped)) continue
+                if (isLossless(e.file, durationMs)) {
+                    val f = stillThere(c, chat, e) ?: continue
+                    Diag.log("tg", "<- ${bot.handle}: already has \"${f.title ?: f.fileName}\" in the chat (lossless, looked through ${done.size})")
                     return f
                 }
-                if (cur == null || f.size > cur.size) best = f
+                if (best == null || e.file.size > best.file.size) best = e
             }
-            if (page.size < 100) break
-          }
+            if (chat.complete || stop?.get() == true) break
+            chat.readOlder(c, peer)
+            if (chat.complete) ChatIndex.pool.execute { chat.save() }
         }
-        best?.let { Diag.log("tg", "<- ${bot.handle}: already has \"${it.title ?: it.fileName}\" in the chat (${it.size / 1024} KiB, scanned $seen)") }
-        return best
+        val f = best?.let { stillThere(c, chat, it) } ?: return null
+        Diag.log("tg", "<- ${bot.handle}: already has \"${f.title ?: f.fileName}\" in the chat (${f.size / 1024} KiB, looked through ${done.size})")
+        return f
     }
 
-    private const val HISTORY_FILES = 3000
+    /** The file of [e], read again when it was last seen a while ago: the message may be gone, and Telegram's pass for the file runs out. */
+    private fun stillThere(c: TelegramClient, chat: ChatIndex, e: ChatIndex.Entry): TelegramClient.FileInfo? {
+        if (System.currentTimeMillis() - e.readAt < 30 * 60_000L) return e.file
+        val now = try { c.refetch(listOf(e.file.messageId), e.file.botUsername)[e.file.messageId]?.file } catch (x: Exception) { return e.file }
+        if (now == null) { chat.remove(e.file.messageId); return null }
+        e.file.fileReference = now.fileReference
+        e.readAt = System.currentTimeMillis()
+        return e.file
+    }
+
+    private fun isSong(e: ChatIndex.Entry, bot: Bot, title: String, artist: String, durationMs: Long, skipped: IntArray): Boolean {
+        val f = e.file
+        val named = tokens(e.names)
+        if (named.isEmpty() && title.isNotBlank()) return false // nothing to recognise it by
+        // a tag like "Unknown artist" says nothing: read the artist from the caption and file name instead
+        val tagged = f.performer?.takeIf { it.isNotBlank() && !it.contains("unknown", true) }
+        val who = tagged ?: "${e.caption} ${f.title ?: ""} ${f.fileName?.substringBeforeLast('.') ?: ""}"
+        if (artist.isNotBlank() && artistMatch(artist, who) < MIN_ARTIST_MATCH) {
+            if (skipped[0]++ < 3) Diag.log("tg", "${bot.handle} history: skipped \"${f.fileName}\", artist \"$who\" vs \"$artist\"")
+            return false
+        }
+        val wrong = wrongSong(title, durationMs, f) ?: return true
+        if (skipped[0]++ < 3) Diag.log("tg", "${bot.handle} history: skipped \"${f.fileName}\", $wrong")
+        return false
+    }
 
     /** Why [f] is not the requested song, or null when title and length fit (or cannot be compared). */
     private fun wrongSong(title: String, durationMs: Long, f: TelegramClient.FileInfo): String? {

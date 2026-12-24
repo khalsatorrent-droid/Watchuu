@@ -20,11 +20,13 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.watchuu.tgmusic.core.BotRecord
 import com.watchuu.tgmusic.core.Bots
 import com.watchuu.tgmusic.core.Creds
 import com.watchuu.tgmusic.core.Diag
 import com.watchuu.tgmusic.core.Hit
 import com.watchuu.tgmusic.core.Links
+import com.watchuu.tgmusic.core.NoLossless
 import com.watchuu.tgmusic.core.Track
 import com.watchuu.tgmusic.core.jsonOrNull
 import com.watchuu.tgmusic.providers.Catalogues
@@ -41,19 +43,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @CloudstreamPlugin
 class TgMusicPlugin : Plugin() {
     override fun load(context: Context) {
         Creds.init(context)
-        Diag.log("plugin", "load, version 48")
+        Diag.log("plugin", "load, version 49")
         registerMainAPI(TgMusicProvider())
         openSettings = { ctx -> SettingsScreen.open(ctx) }
     }
@@ -73,6 +73,7 @@ class TgMusicProvider : MainAPI() {
     private val hitCache = java.util.concurrent.ConcurrentHashMap<String, Hit>()
 
     private fun searchResponseFor(hit: Hit): SearchResponse {
+        if (hitCache.size > 2000) hitCache.clear()
         hitCache[hit.url] = hit
         return newMovieSearchResponse(hit.title, hit.url, TvType.Music, false) {
             posterUrl = hit.cover
@@ -88,9 +89,16 @@ class TgMusicProvider : MainAPI() {
 
     @Volatile private var lastSearchError: String? = null
 
-    private suspend fun searchAll(query: String, limit: Int): List<Hit> = coroutineScope {
-        Catalogues.enabled().filter { it.canCatalogue }.map { provider ->
-            async(Dispatchers.IO) {
+    /** Searches still running for a caller that has its answer already; what they find is kept for nobody. */
+    private val searches = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    /**
+     * All catalogues side by side. Once one of them has songs the others get [CATALOGUE_GRACE_MS] more: a single slow
+     * catalogue used to hold the whole search up, past the time the player waits for it.
+     */
+    private suspend fun searchAll(query: String, limit: Int): List<Hit> {
+        val asked = Catalogues.enabled().filter { it.canCatalogue }.map { provider ->
+            searches.async {
                 try {
                     provider.search(query, limit)
                 } catch (e: Throwable) {
@@ -99,8 +107,20 @@ class TgMusicProvider : MainAPI() {
                     emptyList()
                 }
             }
-        }.awaitAll().flatten()
+        }
+        val waiting = asked.toMutableList()
+        var until = Long.MAX_VALUE
+        while (waiting.isNotEmpty()) {
+            val left = if (until == Long.MAX_VALUE) 60_000L else until - System.currentTimeMillis()
+            if (left <= 0) break
+            val done = withTimeoutOrNull(left) { select<kotlinx.coroutines.Deferred<List<Hit>>> { waiting.forEach { d -> d.onAwait { d } } } } ?: break
+            waiting.remove(done)
+            if (until == Long.MAX_VALUE && done.await().any { it.kind == Hit.Kind.TRACK }) until = System.currentTimeMillis() + CATALOGUE_GRACE_MS
+        }
+        return asked.filter { it !in waiting }.flatMap { it.await() }
     }
+
+    private val CATALOGUE_GRACE_MS = 2_000L
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         val out = ArrayList<SearchResponse>()
@@ -117,6 +137,8 @@ class TgMusicProvider : MainAPI() {
     override suspend fun quickSearch(query: String): List<SearchResponse>? = search(query)
 
     override suspend fun search(query: String): List<SearchResponse>? {
+        // while the list is being looked at: connect to Telegram and read what the bots have sent (nothing is asked of them)
+        TgSession.warmUp(Bots.order())
         val seen = HashSet<String>()
         val out = ArrayList<SearchResponse>()
         lastSearchError = null
@@ -150,7 +172,8 @@ class TgMusicProvider : MainAPI() {
         val provider = Catalogues.byId(parsed.provider) ?: return null
         return when (parsed.kind) {
             "track" -> {
-                val track = runCatching { provider.track(parsed.id) }.getOrNull() ?: hitCache[url]?.track ?: return null
+                // the search result already holds everything about the song
+                val track = hitCache[url]?.track ?: runCatching { provider.track(parsed.id) }.getOrNull() ?: return null
                 val episode = newEpisode(episodeData(track), {
                     this.name = track.title
                     this.posterUrl = track.cover
@@ -240,89 +263,135 @@ class TgMusicProvider : MainAPI() {
 
         val durationMs = obj.optLong("d", 0L)
 
-        // 1. songs the bots already sent us before: no request, no waiting, no daily limit used
-        val found = Channel<Pair<Bot, TelegramClient.FileInfo>?>(Channel.UNLIMITED)
-        val looks = CoroutineScope(Dispatchers.IO + SupervisorJob())
-        for (bot in bots) looks.launch {
-            var hit: Pair<Bot, TelegramClient.FileInfo>? = null
-            try {
-                hit = TgSession.findInHistory(bot, title, artist, durationMs)?.let { bot to it }
-            } catch (e: Throwable) {
-                Diag.log("links", "${bot.handle} history: ${e.message}")
-            } finally {
-                found.trySend(hit)
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val stop = AtomicBoolean(false)
+        try {
+            val (bot, file) = findFile(scope, stop, bots, title, artist, url, durationMs, callback) ?: return false
+            return if (file == null) true else deliver(bot!!, file, durationMs, callback)
+        } finally {
+            stop.set(true)
+            scope.cancel()
+        }
+    }
+
+    /** What one bot had to say: an old file from its chat, a new one, or nothing. */
+    private class Answer(val bot: Bot, val old: Boolean, val file: TelegramClient.FileInfo?)
+
+    /**
+     * The song's file: a lossless one from the chats at once, else every bot is asked, and the first lossless file that really
+     * is this song wins. (null, null) when the song was found elsewhere and already handed over; null when there is none.
+     */
+    private suspend fun findFile(
+        scope: CoroutineScope, stop: AtomicBoolean, bots: List<Bot>, title: String, artist: String, url: String?, durationMs: Long,
+        callback: (ExtractorLink) -> Unit,
+    ): Pair<Bot?, TelegramClient.FileInfo?>? {
+        fun lossless(f: TelegramClient.FileInfo) = TgSession.isLossless(f, durationMs)
+        val answers = Channel<Answer>(Channel.UNLIMITED)
+        var best: Pair<Bot, TelegramClient.FileInfo>? = null
+        fun keep(a: Answer) {
+            val f = a.file ?: return
+            val b = best?.second
+            if (b == null || lossless(f) && !lossless(b) || lossless(f) == lossless(b) && f.size > b.size) best = a.bot to f
+        }
+
+        // 1. songs the bots already sent us before: no request to them, no waiting, no daily limit used
+        for (bot in bots) scope.launch {
+            var hit: TelegramClient.FileInfo? = null
+            try { hit = TgSession.findInHistory(bot, title, artist, durationMs, stop) }
+            catch (e: Throwable) { Diag.log("links", "${bot.handle} history: ${e.message}") }
+            finally { answers.trySend(Answer(bot, true, hit)) }
+        }
+        var chatsLeft = bots.size
+        val lookedAt = System.currentTimeMillis()
+        while (chatsLeft > 0) {
+            // only the very first reading of long chats takes longer than this; it goes on next to the bots
+            val left = lookedAt + CHATS_FIRST_MS - System.currentTimeMillis()
+            val a = withTimeoutOrNull(left.coerceAtLeast(1)) { answers.receive() } ?: break
+            chatsLeft--
+            keep(a)
+            if (a.file != null && lossless(a.file)) return a.bot to a.file
+        }
+        // the bots were asked for this song not long ago and none had it lossless: what is here is the best there is
+        val songKey = "${title.lowercase()}|${artist.lowercase()}"
+        if (best != null && NoLossless.knows(songKey)) return best!!.first to best!!.second
+
+        // 2. no lossless file in the chats: ask every bot at once. A link two bots need is looked up once
+        val lookups = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<String?>>()
+        fun linkFor(mode: String) = synchronized(lookups) {
+            lookups.getOrPut(mode) {
+                scope.async { try { LinkResolver.forMode(mode, title, artist, url, durationMs) } catch (e: Throwable) { null } }
             }
         }
-        var old: Pair<Bot, TelegramClient.FileInfo>? = null
-        for (i in 1..bots.size) {
-            val item = found.receive() ?: continue
-            if (old == null || TgSession.isLossless(item.second, durationMs) && !TgSession.isLossless(old.second, durationMs) ||
-                TgSession.isLossless(item.second, durationMs) == TgSession.isLossless(old.second, durationMs) && item.second.size > old.second.size
-            ) old = item
-            if (TgSession.isLossless(item.second, durationMs)) break
-        }
-        looks.cancel()
-        // a lossless file already in a chat plays at once; a lossy one is only the fallback while the bots are asked
-        if (old != null && TgSession.isLossless(old.second, durationMs)) return deliver(old.first, old.second, durationMs, callback)
-
-        // 2. no lossless file in the chats: ask every bot at once
-        val stop = AtomicBoolean(false)
-        val results = Channel<Pair<Bot, TelegramClient.FileInfo>?>(Channel.UNLIMITED)
-        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-
-        // every bot is asked at once; each answers with its file or with nothing
+        val askedAt = System.currentTimeMillis()
         for (bot in bots) scope.launch {
-            var answer: Pair<Bot, TelegramClient.FileInfo>? = null
+            var file: TelegramClient.FileInfo? = null
             try {
-                val link = try { LinkResolver.forMode(bot.mode, title, artist, url, durationMs) } catch (e: Throwable) { null }
+                val then = if (bot.thenLink.isBlank()) null else TgSession.Later().also { later ->
+                    val lookup = linkFor(bot.thenLink)
+                    scope.launch {
+                        val l = lookup.await()
+                        if (l == null) Diag.log("links", "${bot.handle}: no ${bot.thenLink} link found for the second message")
+                        later.text = l.orEmpty()
+                    }
+                }
+                val link = linkFor(bot.mode).await()
                 if (bot.mode != "search" && bot.mode != "own" && link == null) {
                     Diag.log("links", "${bot.handle}: no ${bot.mode} link found for $title")
                 } else {
-                    val message = Bots.message(bot, link, title, artist)
-                    val then = if (bot.thenLink.isBlank()) "" else {
-                        val l = try { LinkResolver.forMode(bot.thenLink, title, artist, url, durationMs) } catch (e: Throwable) { null }
-                        if (l == null) Diag.log("links", "${bot.handle}: no ${bot.thenLink} link found for the second message")
-                        l.orEmpty()
-                    }
-                    answer = bot to TgSession.fetchFile(bot, message, artist, title, durationMs, stop, then)
+                    file = TgSession.fetchFile(bot, Bots.message(bot, link, title, artist), artist, title, durationMs, stop, then)
+                    BotRecord.note(bot, System.currentTimeMillis() - askedAt, lossless(file))
                 }
             } catch (e: Throwable) {
                 Diag.log("links", "${bot.handle} failed: ${e.message}")
             } finally {
-                results.trySend(answer)
+                answers.trySend(Answer(bot, false, file))
             }
         }
 
+        // the last resort (a PencariMovie server) is asked once it looks as if it will be needed, not after all the bots are done
+        val lastResort = scope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try { PencariMovie.find(title, artist, durationMs) } catch (e: Throwable) { Diag.log("links", "PencariMovie: ${e.message}"); null }
+        }
         // the first lossless file that really is this song wins; lossy ones are kept as the fallback
-        var best: Pair<Bot, TelegramClient.FileInfo>? = old
-        var settleAt = Long.MAX_VALUE
-        var received = 0
-        while (received < bots.size) {
-            val item = if (settleAt == Long.MAX_VALUE) results.receive()
-            else withTimeoutOrNull((settleAt - System.currentTimeMillis()).coerceAtLeast(0)) { results.receive() } ?: break
-            received++
-            if (item == null) continue
-            if (TgSession.isLossless(item.second, durationMs)) { best = item; break }
-            if (best == null || item.second.size > best.second.size || !TgSession.isLossless(best.second, durationMs)) best = item
-            if (settleAt == Long.MAX_VALUE) settleAt = System.currentTimeMillis() + LOSSLESS_GRACE_MS
-        }
-        stop.set(true)
-        scope.cancel()
-
-        // no lossless file from any bot: try the PencariMovie server (when one is set up) before settling
-        if (best == null || !TgSession.isLossless(best.second, durationMs)) {
-            val hit = try { PencariMovie.find(title, artist, durationMs) } catch (e: Throwable) { Diag.log("links", "PencariMovie: ${e.message}"); null }
-            if (hit != null) {
-                Diag.log("links", "playing PencariMovie ${hit.second}")
-                callback(newExtractorLink("PencariMovie", "PencariMovie · ${hit.second}", hit.first, ExtractorLinkType.VIDEO) {
-                    this.quality = Qualities.Unknown.value
-                })
-                return true
+        val working = bots.toMutableList()
+        var firstAt = if (best != null) askedAt else 0L
+        while (working.isNotEmpty() || chatsLeft > 0) {
+            val now = System.currentTimeMillis()
+            // something is here: the others get a while longer, but only those that ever bring a lossless file, for as long as they usually take
+            val until = if (firstAt == 0L) Long.MAX_VALUE else {
+                val hope = working.maxOfOrNull { BotRecord.worthWaiting(it, askedAt) } ?: 0L
+                if (best == null) Long.MAX_VALUE else minOf(firstAt + LOSSLESS_GRACE_MS + (if (firstAt == askedAt) OLD_LOSSY_EXTRA_MS else 0L), maxOf(hope, if (chatsLeft > 0) firstAt + LOSSLESS_GRACE_MS else 0L))
             }
+            if (until <= now) break
+            if (!lastResort.isActive && (firstAt != 0L || now - askedAt >= LAST_RESORT_MS)) lastResort.start()
+            val wait = minOf(until - now, if (lastResort.isActive || lastResort.isCompleted) Long.MAX_VALUE else askedAt + LAST_RESORT_MS - now).coerceAtLeast(1)
+            val a = withTimeoutOrNull(minOf(wait, 600_000L)) { answers.receive() } ?: continue
+            if (a.old) chatsLeft-- else working.remove(a.bot)
+            if (a.file == null) continue
+            keep(a)
+            if (lossless(a.file)) return a.bot to a.file
+            if (firstAt == 0L) firstAt = System.currentTimeMillis()
         }
-        val (bot, file) = best ?: return false
-        return deliver(bot, file, durationMs, callback)
+        if (best != null && working.isEmpty()) NoLossless.note(songKey)
+
+        // no lossless file from any bot: the PencariMovie server (when one is set up) before settling
+        val hit = if (best == null) lastResort.await() else withTimeoutOrNull(LAST_RESORT_WAIT_MS) { lastResort.await() }
+        if (hit != null) {
+            Diag.log("links", "playing PencariMovie ${hit.second}")
+            callback(newExtractorLink("PencariMovie", "PencariMovie · ${hit.second}", hit.first, ExtractorLinkType.VIDEO) {
+                this.quality = Qualities.Unknown.value
+            })
+            return null to null
+        }
+        return best?.let { it.first to it.second }
     }
+
+    /** How long the chats are looked through before the bots are asked. */
+    private val CHATS_FIRST_MS = 4_000L
+    private val LAST_RESORT_MS = 8_000L
+    private val LAST_RESORT_WAIT_MS = 4_000L
+    /** A lossy file from the chats is there from the start: the bots get their usual time on top. */
+    private val OLD_LOSSY_EXTRA_MS = 10_000L
 
     private suspend fun deliver(bot: Bot, file: TelegramClient.FileInfo, durationMs: Long, callback: (ExtractorLink) -> Unit): Boolean {
         val label = qualityLabel(file.mime, file.fileName)

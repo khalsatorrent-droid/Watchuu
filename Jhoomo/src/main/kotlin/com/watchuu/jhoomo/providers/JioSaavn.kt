@@ -8,6 +8,7 @@ import com.watchuu.jhoomo.core.Hit
 import com.watchuu.jhoomo.core.Http
 import com.watchuu.jhoomo.core.MusicProvider
 import com.watchuu.jhoomo.core.Stream
+import com.watchuu.jhoomo.core.Together
 import com.watchuu.jhoomo.core.Track
 import com.watchuu.jhoomo.core.array
 import com.watchuu.jhoomo.core.artistNames
@@ -173,6 +174,7 @@ object JioSaavn : MusicProvider {
             ?: song.optStringOrNull("year")
             ?: album?.year?.toString()
         val explicit = song.optStringOrNull("explicit_content") == "1"
+        remember(songId, song)
         return Track(
             provider = id,
             id = songId,
@@ -196,13 +198,16 @@ object JioSaavn : MusicProvider {
 
     override suspend fun search(query: String, limit: Int): List<Hit> {
         val out = ArrayList<Hit>()
-        val songs = call("search.getResults", listOf("q" to query, "p" to "1", "n" to limit.toString()))
+        val (songs, albums, artists) = Together.songsFirst(
+            { call("search.getResults", listOf("q" to query, "p" to "1", "n" to limit.toString())) },
+            { call("search.getAlbumResults", listOf("q" to query, "p" to "1", "n" to "10")) },
+            { call("search.getArtistResults", listOf("q" to query, "p" to "1", "n" to "10")) },
+        )
         songs?.array("results")?.objects()?.forEach { item ->
             formatSong(item)?.let { t ->
                 out.add(Hit(Hit.Kind.TRACK, t.title, t.artistLine, t.cover, com.watchuu.jhoomo.core.Links.track(id, t.id), track = t))
             }
         }
-        val albums = call("search.getAlbumResults", listOf("q" to query, "p" to "1", "n" to "10"))
         albums?.array("results")?.objects()?.forEach { item ->
             val albumId = item.optStringOrNull("albumid") ?: item.optStringOrNull("id") ?: return@forEach
             val album = Album(
@@ -215,7 +220,6 @@ object JioSaavn : MusicProvider {
             )
             out.add(Hit(Hit.Kind.ALBUM, album.title, album.artists.joinToString(", "), album.cover, com.watchuu.jhoomo.core.Links.album(id, album.id), album = album))
         }
-        val artists = call("search.getArtistResults", listOf("q" to query, "p" to "1", "n" to "10"))
         artists?.array("results")?.objects()?.forEach { item ->
             if (item.optStringOrNull("type") != "artist") return@forEach
             val artistId = item.optStringOrNull("id") ?: return@forEach
@@ -298,11 +302,24 @@ object JioSaavn : MusicProvider {
         else -> "320"
     }
 
+    /** Where a song's file is: every list (search, album, artist) already says so, and it does not change. */
+    private class Media(val address: String, val has320: Boolean)
+    private val media = java.util.concurrent.ConcurrentHashMap<String, Media>()
+
+    private fun remember(songId: String, song: JSONObject): Media? {
+        val more = song.optJSONObject("more_info") ?: return null
+        val address = more.optStringOrNull("encrypted_media_url") ?: return null
+        if (media.size > 5_000) media.clear()
+        return Media(address, more.optStringOrNull("320kbps") != "false").also { media[songId] = it }
+    }
+
     override suspend fun streams(track: Track, quality: String): List<Stream> {
-        val song = songDetails(track.id) ?: return emptyList()
-        val plain = decryptMediaUrl(song.optJSONObject("more_info")?.optStringOrNull("encrypted_media_url"))
+        // known from the list the song was picked from: no request at all between the tap and the link
+        val known = media[track.id] ?: songDetails(track.id)?.let { remember(track.id, it) } ?: return emptyList()
+        val plain = decryptMediaUrl(known.address)
         if (plain.isBlank()) return emptyList()
-        val rate = bitrate(quality) ?: return emptyList()
+        // a song JioSaavn does not have in 320 kbps: asking for that file gives an error instead of the song
+        val rate = (bitrate(quality) ?: return emptyList()).let { if (it == "320" && !known.has320) "160" else it }
         // getDownloadUrl(): the decrypted URL carries "_<n>.mp4"; swap in the requested bitrate.
         val finalUrl = plain.replace(Regex("_\\d+\\.mp4(?=[?#]|$)"), "_$rate.mp4")
         return listOf(

@@ -219,7 +219,7 @@ object SettingsScreen {
             if (TgSession.isLoggedIn()) {
                 root.addView(status(context, "Signed in: ${TgSession.userLabel()}", true))
                 root.addView(button(context, "Sign out") {
-                    background(context, { TgSession.client().logOut() }) {
+                    background(context, { TgSession.client().logOut(); TgSession.forgetChats() }) {
                         toast(context, "Signed out")
                         render()
                     }

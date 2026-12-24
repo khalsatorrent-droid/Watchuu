@@ -29,6 +29,11 @@ import com.watchuu.musicbox.core.Stream
 import com.watchuu.musicbox.core.Track
 import com.watchuu.musicbox.providers.Providers
 import com.watchuu.musicbox.ui.SettingsScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
 @CloudstreamPlugin
@@ -37,7 +42,7 @@ class MusicBoxPlugin : Plugin() {
         Creds.init(context)
         com.watchuu.musicbox.core.LocalStream.spoolDir = context.cacheDir
         com.watchuu.musicbox.core.LocalStream.log = { Diag.log("stream", it) }
-        Diag.log("plugin", "load, version 84")
+        Diag.log("plugin", "load, version 85")
         registerMainAPI(MusicBoxProvider())
         openSettings = { ctx -> SettingsScreen.show(ctx) }
     }
@@ -299,11 +304,12 @@ class MusicBoxProvider : MainAPI() {
     ): Boolean {
         val track = parseEpisodeData(data) ?: return false
         var emitted = 0
+        val handing = kotlinx.coroutines.sync.Mutex()
         val order = Providers.streamOrder(track.provider)
         Diag.log("links", "\"${track.title}\" from ${track.provider}; trying ${order.joinToString(", ") { it.id }.ifEmpty { "nothing (no source enabled)" }}")
 
-        val tried = HashSet<String>()
-        for (provider in order) {
+        /** Every link one source has for this song; nothing when it has none or fails. */
+        suspend fun streamsOf(provider: com.watchuu.musicbox.core.MusicProvider): List<Stream> {
             suspend fun attemptInner(): List<Stream> =
                 if (provider.id == track.provider) {
                     provider.streams(track, quality())
@@ -355,6 +361,10 @@ class MusicBoxProvider : MainAPI() {
                 emptyList()
             }
             if (streams.isEmpty()) Diag.log("links", "${provider.id}: no playable stream")
+            return streams
+        }
+
+        suspend fun hand(provider: com.watchuu.musicbox.core.MusicProvider, streams: List<Stream>) {
             for (stream in streams) {
                 callback(
                     newExtractorLink(
@@ -374,15 +384,30 @@ class MusicBoxProvider : MainAPI() {
                 )
                 emitted++
             }
-            // The chosen download source and the song's own source are both always asked, so the
-            // lossless link and a backup show up together; past those, stop at the first that works.
-            tried.add(provider.id)
-            val mustTry = listOfNotNull(Providers.downloadSourceId(), track.provider)
-                .filter { id -> order.any { it.id == id } }
-            if (emitted > 0 && mustTry.all { it in tried }) break
+        }
+
+        // The chosen download source and the song's own source are both always asked, so the
+        // lossless link and a backup show up together; they are asked at the same time.
+        val both = listOfNotNull(Providers.downloadSourceId(), track.provider).distinct()
+        val (first, rest) = order.partition { it.id in both }
+        coroutineScope {
+            first.map { p -> launch(Dispatchers.IO) { val s = streamsOf(p); handing.withLock { hand(p, s) } } }.joinAll()
+        }
+        // Past those the first that has the song is enough. They look at the same time too, but the
+        // order still decides: a later one only counts when all before it have nothing.
+        if (emitted == 0 && rest.isNotEmpty()) {
+            // (not children of this call: a request on its way cannot be stopped and would be waited for)
+            val looking = rest.map { p -> p to background.async { streamsOf(p) } }
+            for ((p, found) in looking) {
+                hand(p, found.await())
+                if (emitted > 0) break
+            }
+            looking.forEach { it.second.cancel() }
         }
         return emitted > 0
     }
+
+    private val background = kotlinx.coroutines.CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
 
     /** Accepts the JSON payload above and the older "track|provider|id" form. */
     private fun parseEpisodeData(data: String): Track? {

@@ -3,6 +3,10 @@ package com.watchuu.arcod
 import android.content.Context
 import android.content.SharedPreferences
 import com.lagradost.cloudstream3.app
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -30,7 +34,7 @@ import org.json.JSONObject
  */
 object ArcodApi {
     const val SITE = "https://player.arcod.xyz"
-    const val BUILD = "v5"
+    const val BUILD = "v6"
 
     /** The server's own reason for the last failed call, shown in search errors and the settings. */
     @Volatile
@@ -128,8 +132,16 @@ object ArcodApi {
         }
     }
 
+    /** One sign-in at a time: several requests can find the token missing or refused at the same moment. */
+    private val signIn = kotlinx.coroutines.sync.Mutex()
+
     /** makes sure there is a usable token, signing in with the saved credentials if needed */
     suspend fun ensureToken(): String? {
+        token?.let { if (it.isNotBlank() && !expired(it)) return it }
+        return signIn.withLock { ensureTokenNow() }
+    }
+
+    private suspend fun ensureTokenNow(): String? {
         token?.let { if (it.isNotBlank() && !expired(it)) return it }
         val saved = str("token")
         if (saved.isNotBlank() && !expired(saved)) {
@@ -153,13 +165,16 @@ object ArcodApi {
             }
         }
         val url = "$SITE$path" + if (q.isNotEmpty()) "?$q" else ""
+        val used = token
         return try {
             val r = app.get(url, headers = headers(), timeout = 25_000L)
             // a refused token (401, or 403 on some routes): sign in again once and repeat the call
             if ((r.code == 401 || r.code == 403) && retry && email.isNotBlank() && password.isNotBlank()) {
-                token = null
-                put("token", "")
-                if (login() == null) return get(path, params, retry = false)
+                val signedIn = signIn.withLock {
+                    if (token != used && token != null) true // another request has signed in again meanwhile
+                    else { token = null; put("token", ""); login() == null }
+                }
+                if (signedIn) return get(path, params, retry = false)
                 lastError = "The site refused the saved sign-in and signing in again failed"
                 return null
             }
@@ -188,10 +203,14 @@ object ArcodApi {
      * meant a single link, and when that one failed in the player there was nothing to fall back to.
      */
     suspend fun streams(trackId: String): List<Stream> {
+        ensureToken()
+        // all four at the same time: one after the other they took four round trips before the first note
+        val answers = coroutineScope {
+            listOf("27", "7", "6", "5").map { quality -> async { quality to get("/api/player/stream/$trackId", mapOf("quality" to quality)) } }.awaitAll()
+        }
         val out = ArrayList<Stream>()
-        for (quality in listOf("27", "7", "6", "5")) {
-            val json = get("/api/player/stream/$trackId", mapOf("quality" to quality)) ?: continue
-            val url = json.optString("url")
+        for ((quality, json) in answers) {
+            val url = json?.optString("url") ?: continue
             if (!url.startsWith("http") || out.any { it.url == url }) continue
             val served = json.optString("quality").ifBlank { quality }
             out.add(Stream(url, qualityName(served, json.optString("mimeType")), rank(served)))

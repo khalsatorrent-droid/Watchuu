@@ -220,16 +220,21 @@ object SoundCloud : MusicProvider {
             return payload.array("collection")?.objects() ?: emptyList()
         }
 
-        collection("tracks", capped).forEach { item ->
+        // the client id once, before the four searches need it at the same time
+        val tracks = collection("tracks", capped)
+        val (albums, users, playlists) = com.watchuu.musicbox.core.Together.songsFirst(
+            { collection("albums", 5) }, { collection("users", 5) }, { collection("playlists", 5) },
+        ).map { it.orEmpty() }
+        tracks.forEach { item ->
             trackOf(item)?.let { t -> out.add(Hit(Hit.Kind.TRACK, t.title, t.artistLine, t.cover, Links.track(id, t.id), track = t)) }
         }
-        collection("albums", 5).forEach { item ->
+        albums.forEach { item ->
             playlistOf(item)?.let { a -> out.add(Hit(Hit.Kind.ALBUM, a.title, a.artists.joinToString(", "), a.cover, Links.album(id, a.id), album = a)) }
         }
-        collection("users", 5).forEach { item ->
+        users.forEach { item ->
             userOf(item)?.let { u -> out.add(Hit(Hit.Kind.ARTIST, u.name, "Artist", u.image, Links.artist(id, u.id), artist = u)) }
         }
-        collection("playlists", 5).forEach { item ->
+        playlists.forEach { item ->
             playlistOf(item)?.let { a -> out.add(Hit(Hit.Kind.ALBUM, a.title, a.artists.joinToString(", "), a.cover, Links.album(id, a.id), album = a)) }
         }
         return out

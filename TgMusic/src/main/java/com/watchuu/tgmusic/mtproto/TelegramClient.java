@@ -32,7 +32,7 @@ public final class TelegramClient {
         public int dc;
         public long id;
         public long accessHash;
-        public byte[] fileReference;
+        public volatile byte[] fileReference;
         public long size;
         public String mime;
         public String fileName;
@@ -60,7 +60,7 @@ public final class TelegramClient {
     private final Store store;
     private final MtSession.Log log;
     private final Map<Integer, MtSession> sessions = new HashMap<>();
-    private final Map<String, Tl.Obj> peers = new HashMap<>();
+    private final Map<String, Tl.Obj> peers = new java.util.concurrent.ConcurrentHashMap<>();
 
     private String phone;
     private String phoneCodeHash;
@@ -154,6 +154,61 @@ public final class TelegramClient {
                     }
                     throw e;
                 }
+            }
+        }
+    }
+
+    /** Opens the connection now, so the first request does not have to wait for it. */
+    public void warmUp() {
+        int files = fileDc;
+        if (files > 0 && files != homeDc()) {
+            Thread t = new Thread(() -> { try { session(files).open(); } catch (Exception ignored) { } }, "tg-warm");
+            t.setDaemon(true);
+            t.start();
+        }
+        MtSession s = session(homeDc());
+        s.listen(this::pushed);
+        try { s.open(); } catch (Exception e) { log.d("warm up: " + e.getMessage()); }
+    }
+
+    /** Where the last file came from: the next one is likely there too. */
+    private volatile int fileDc;
+
+    // ================================================================== new messages
+
+    private final Object news = new Object();
+    private final Map<Long, Integer> newsOf = new HashMap<>();
+    private int newsOfAny;
+    private volatile boolean pushSeen;
+
+    private void pushed(long userId) {
+        synchronized (news) {
+            if (userId == 0) newsOfAny++;
+            else {
+                pushSeen = true;
+                Integer n = newsOf.get(userId);
+                newsOf.put(userId, n == null ? 1 : n + 1);
+            }
+            news.notifyAll();
+        }
+    }
+
+    /** True once Telegram has told us about a message by itself: looking for new ones is then only a safety net. */
+    public boolean hearsNews() { return pushSeen; }
+
+    /** Changes whenever Telegram says that something happened in this chat; read it before looking at the chat. */
+    public int newsMark(Tl.Obj peer) {
+        synchronized (news) { Integer n = newsOf.get(peer.l("user_id")); return newsOfAny + (n == null ? 0 : n); }
+    }
+
+    /** Waits until something happened in this chat since [mark], [ms] at most. */
+    public void awaitNews(Tl.Obj peer, int mark, long ms) throws InterruptedException {
+        long until = System.currentTimeMillis() + ms;
+        synchronized (news) {
+            while (newsMark(peer) == mark) {
+                long left = until - System.currentTimeMillis();
+                if (left <= 0) return;
+                news.wait(left);
             }
         }
     }
@@ -272,8 +327,17 @@ public final class TelegramClient {
     // ================================================================== bots
 
     /** Resolves a bot username to an InputPeer (cached across runs). */
-    public synchronized Tl.Obj resolvePeer(String username) throws IOException, TgError {
+    public Tl.Obj resolvePeer(String username) throws IOException, TgError {
         String name = username.trim().replace("@", "").replace("https://t.me/", "");
+        Tl.Obj cached = peers.get(name.toLowerCase());
+        if (cached != null) return cached;
+        // one lookup at a time (Telegram limits them strictly), but other requests go on meanwhile
+        synchronized (resolveLock) { return lookUpPeer(name); }
+    }
+
+    private final Object resolveLock = new Object();
+
+    private Tl.Obj lookUpPeer(String name) throws IOException, TgError {
         Tl.Obj cached = peers.get(name.toLowerCase());
         if (cached != null) return cached;
         String stored = store.get("tg.peer." + name.toLowerCase());
@@ -344,11 +408,19 @@ public final class TelegramClient {
             for (Tl.Obj u : res.objs("updates")) if (u.is("updateMessageID")) return u.i("id");
             return 0;
         } catch (MtSession.RpcException e) {
+            // the connection broke before the answer came, and the second try found the message already there
+            if ("RANDOM_ID_DUPLICATE".equals(e.text)) return 0;
             throw asTgError(e);
         }
     }
 
-    private final java.util.Set<Integer> seenMsgs = new java.util.HashSet<>();
+    /** The id of the newest message sent from here, for when the answer to sending it did not tell. */
+    public int newestOwnMessageId(Tl.Obj peer) throws IOException, TgError {
+        for (Tl.Obj m : history(peer, 20, 0)) if (m.flag("out")) return m.i("id");
+        return 0;
+    }
+
+    private final Map<Integer, Boolean> seenMsgs = new java.util.concurrent.ConcurrentHashMap<>();
 
     private BotMessage parseMessage(Tl.Obj m, String botName) {
         BotMessage bm = new BotMessage();
@@ -423,19 +495,34 @@ public final class TelegramClient {
     }
 
     /**
-     * One message fetched by its id. Bots often send a picture and edit the buttons in a moment later; this
-     * returns the message as it is now, not as an earlier listing saw it.
+     * Messages fetched by their ids. Bots often send a picture and edit the buttons in a moment later; this
+     * returns the messages as they are now, not as an earlier listing saw them.
      */
-    public BotMessage refetch(Tl.Obj peer, int id, String botName) throws IOException, TgError {
+    public Map<Integer, BotMessage> refetch(List<Integer> ids, String botName) throws IOException, TgError {
+        List<Object> wanted = new ArrayList<>();
+        for (int id : ids) wanted.add(Tl.obj("inputMessageID").put("id", id));
         Tl.Obj res;
         try {
-            res = call(Tl.obj("messages.getMessages").put("id", java.util.Collections.singletonList(
-                    Tl.obj("inputMessageID").put("id", id))));
+            res = call(Tl.obj("messages.getMessages").put("id", wanted));
         } catch (MtSession.RpcException e) {
             throw asTgError(e);
         }
-        for (Tl.Obj m : res.objs("messages")) if (m.is("message") && m.i("id") == id) return parseMessage(m, botName);
-        return null;
+        Map<Integer, BotMessage> out = new HashMap<>();
+        for (Tl.Obj m : res.objs("messages")) if (m.is("message")) out.put(m.i("id"), parseMessage(m, botName));
+        return out;
+    }
+
+    /** Up to [limit] messages newer than [afterId], own ones too (without their file), newest first. */
+    public List<BotMessage> newerThan(Tl.Obj peer, int afterId, int limit, String botName) throws IOException, TgError {
+        List<BotMessage> out = new ArrayList<>();
+        for (Tl.Obj m : history(peer, limit, afterId)) {
+            if (m.i("id") <= afterId) continue;
+            BotMessage bm = parseMessage(m, botName);
+            if (m.flag("out")) bm.file = null;
+            out.add(bm);
+        }
+        java.util.Collections.sort(out, (x, y) -> Integer.compare(y.id, x.id));
+        return out;
     }
 
     /** Incoming messages newer than {@code afterId}, oldest first. */
@@ -445,8 +532,8 @@ public final class TelegramClient {
             if (m.flag("out") || m.i("id") <= afterId) continue;
             BotMessage bm = parseMessage(m, botName);
             Tl.Obj markup = m.obj("reply_markup");
-            if (!seenMsgs.contains(bm.id)) {
-                seenMsgs.add(bm.id);
+            if (seenMsgs.size() > 2000) seenMsgs.clear();
+            if (seenMsgs.put(bm.id, true) == null) {
                 log.d("message " + bm.id + ": " + (bm.file != null ? "file" : "text") + ", markup="
                         + (markup == null ? "none" : markup.name) + ", buttons=" + bm.buttons);
             }
@@ -461,20 +548,21 @@ public final class TelegramClient {
      * (0 = from the newest). The page's lowest message id is the next offset; an empty page ends the chat.
      */
     public List<BotMessage> audioPage(Tl.Obj peer, int offsetId, String botName) throws IOException, TgError {
-        return audioPage(peer, offsetId, botName, false);
+        return audioPage(peer, offsetId, botName, false, 0);
     }
 
     /**
      * Same, but with {@code documents} true it lists the chat's plain documents instead of its music: a bot's
-     * FLAC is often sent as a file without audio tags, which the music filter leaves out.
+     * FLAC is often sent as a file without audio tags, which the music filter leaves out. Only messages newer than
+     * {@code minId} are listed (0 = all).
      */
-    public List<BotMessage> audioPage(Tl.Obj peer, int offsetId, String botName, boolean documents) throws IOException, TgError {
+    public List<BotMessage> audioPage(Tl.Obj peer, int offsetId, String botName, boolean documents, int minId) throws IOException, TgError {
         Tl.Obj res;
         try {
             res = call(Tl.obj("messages.search").put("peer", peer).put("q", "")
                     .put("filter", Tl.obj(documents ? "inputMessagesFilterDocument" : "inputMessagesFilterMusic"))
                     .put("min_date", 0).put("max_date", 0).put("offset_id", offsetId).put("add_offset", 0)
-                    .put("limit", 100).put("max_id", 0).put("min_id", 0).put("hash", 0L));
+                    .put("limit", 100).put("max_id", 0).put("min_id", minId).put("hash", 0L));
         } catch (MtSession.RpcException e) {
             throw asTgError(e);
         }
@@ -517,20 +605,25 @@ public final class TelegramClient {
         return f;
     }
 
-    /** Presses an inline button; the bot usually answers with another message. */
-    public void pressButton(Tl.Obj peer, int messageId, byte[] data) throws IOException, TgError {
-        try {
-            call(Tl.obj("messages.getBotCallbackAnswer").put("peer", peer).put("msg_id", messageId).put("data", data));
-        } catch (MtSession.RpcException e) {
-            // bots often answer slowly or not at all; the reply message is what matters
-            log.d("button press: " + e.text);
-        }
+    /**
+     * Presses an inline button. The bot answers with another message; what Telegram answers to the press itself comes
+     * only when the bot has confirmed it, often many seconds later or never, so it is not waited for.
+     */
+    public void pressButton(Tl.Obj peer, int messageId, byte[] data) throws IOException {
+        session(homeDc()).post(Tl.obj("messages.getBotCallbackAnswer").put("peer", peer).put("msg_id", messageId).put("data", data));
     }
 
     // ================================================================== download
 
-    /** Re-reads the message so a stale file reference can be replaced. */
-    private void refreshReference(FileInfo f) throws IOException, TgError {
+    /** Re-reads the message so a stale file reference can be replaced; once for all the pieces that were asked with [stale]. */
+    private void refreshReference(FileInfo f, byte[] stale) throws IOException, TgError {
+        synchronized (f) {
+            if (!java.util.Arrays.equals(stale, f.fileReference)) return;
+            readReference(f);
+        }
+    }
+
+    private void readReference(FileInfo f) throws IOException, TgError {
         List<Object> ids = new ArrayList<Object>();
         ids.add(Tl.obj("inputMessageID").put("id", f.messageId));
         Tl.Obj res = call(Tl.obj("messages.getMessages").put("id", ids));
@@ -551,11 +644,13 @@ public final class TelegramClient {
      */
     public byte[] downloadChunk(FileInfo f, long offset, int limit) throws IOException, TgError {
         for (int attempt = 0; attempt < 3; attempt++) {
+            byte[] reference = f.fileReference;
             Tl.Obj loc = Tl.obj("inputDocumentFileLocation").put("id", f.id).put("access_hash", f.accessHash)
-                    .put("file_reference", f.fileReference).put("thumb_size", "");
+                    .put("file_reference", reference).put("thumb_size", "");
             Tl.Obj req = Tl.obj("upload.getFile").put("location", loc).put("offset", offset).put("limit", limit);
             try {
                 int dc = f.dc > 0 ? f.dc : homeDc();
+                fileDc = dc;
                 Tl.Obj res = callDc(dc, req);
                 if (!res.is("upload.file")) throw new TgError("unexpected " + res.name);
                 byte[] data = res.bytes("bytes");
@@ -563,7 +658,7 @@ public final class TelegramClient {
             } catch (MtSession.RpcException e) {
                 int migrate = e.migrateDc();
                 if (migrate > 0) { f.dc = migrate; continue; }
-                if (e.text.startsWith("FILE_REFERENCE")) { refreshReference(f); continue; }
+                if (e.text.startsWith("FILE_REFERENCE")) { refreshReference(f, reference); continue; }
                 int wait = e.floodWait();
                 if (wait > 0 && wait <= 10) {
                     try { Thread.sleep(wait * 1000L); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }

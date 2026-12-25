@@ -57,6 +57,7 @@ class MovieBoxProvider : MainAPI() {
 
     @Volatile private var token: String = ""
     @Volatile private var tokenAt: Long = 0L
+    @Volatile private var appHost: String = ""  // discovered from bottom-tab
 
     // ================================================================ signing helpers
 
@@ -157,7 +158,6 @@ class MovieBoxProvider : MainAPI() {
         if (accept != null) headers["Accept"] = accept
         if (contentType.isNotEmpty()) headers["Content-Type"] = contentType
 
-        // Key: when authed send Authorization, when not authed send X-Client-Token
         if (auth.isNotEmpty()) {
             headers["Authorization"] = "Bearer $auth"
         } else {
@@ -183,34 +183,82 @@ class MovieBoxProvider : MainAPI() {
 
     // ================================================================ token bootstrap
 
+    /**
+     * Bootstrap: calls bottom-tab (the ONLY endpoint confirmed working).
+     * Extracts bearer token from X-User header AND parses the response
+     * to discover the host value and available tabs.
+     */
     private suspend fun ensureToken(force: Boolean = false): String {
         if (!force && token.isNotEmpty() && System.currentTimeMillis() - tokenAt < 3_600_000L) return token
-        log("Bootstrapping token via bottom-tab…")
-        val r = request(
-            mainUrl,
-            "$BFF/subject-api/bottom-tab",
-            query = listOf("host" to "moviebox.ph"),
-            accept = JSON_TYPE,
-            auth = "",   // empty = no auth = sends X-Client-Token instead
-        )
-        val xUser = r.headers["X-User"] ?: r.headers["x-user"]
-        log("X-User header: ${xUser?.take(200)}")
-        if (xUser.isNullOrBlank()) {
-            log("ERROR: No X-User header in response. HTTP=${r.code} body=${r.text.take(500)}")
-            return ""
+
+        // We try multiple host values — moviebox.ph worked for bottom-tab before
+        val hostCandidates = listOf("moviebox.ph", "moviebox.ng", "")
+        for (hostVal in hostCandidates) {
+            val q = if (hostVal.isNotEmpty()) listOf("host" to hostVal) else emptyList()
+            log("Bootstrapping token via bottom-tab with host=${hostVal.ifEmpty { "(none)" }}…")
+            val r = try {
+                request(mainUrl, "$BFF/subject-api/bottom-tab", query = q,
+                    accept = JSON_TYPE, auth = "")
+            } catch (e: Exception) {
+                log("ERROR bottom-tab with host=$hostVal: ${e.message}")
+                continue
+            }
+
+            if (r.code != 200) {
+                log("bottom-tab host=$hostVal returned ${r.code}")
+                continue
+            }
+
+            // Extract token
+            val xUser = r.headers["X-User"] ?: r.headers["x-user"]
+            log("X-User header: ${xUser?.take(200)}")
+            if (!xUser.isNullOrBlank()) {
+                val t = try { JSONObject(xUser).optString("token", "") } catch (_: Exception) { "" }
+                if (t.isNotEmpty()) {
+                    token = t
+                    tokenAt = System.currentTimeMillis()
+                    if (hostVal.isNotEmpty()) appHost = hostVal
+                    log("Token acquired with host=$hostVal: ${t.take(20)}…")
+                }
+            }
+
+            // Parse bottom-tab response to understand the tab structure
+            try {
+                val body = JSONObject(r.text)
+                val data = body.optJSONObject("data")
+                log("bottom-tab data keys: ${data?.keys()?.asSequence()?.toList()}")
+
+                // Look for host info in the response
+                val respHost = data?.optString("host")?.takeIf { it.isNotBlank() }
+                if (respHost != null) {
+                    appHost = respHost
+                    log("Discovered host from bottom-tab: $appHost")
+                }
+
+                // Log all tabs for debugging
+                val tabs = data?.optJSONArray("bottomTabs")
+                    ?: data?.optJSONArray("tabs")
+                    ?: data?.optJSONArray("list")
+                    ?: data?.optJSONArray("items")
+                if (tabs != null) {
+                    log("bottom-tab has ${tabs.length()} tabs")
+                    for (i in 0 until tabs.length()) {
+                        val tab = tabs.optJSONObject(i) ?: continue
+                        log("  Tab $i: ${tab.toString().take(300)}")
+                    }
+                } else {
+                    // Maybe the data itself is at top level
+                    log("bottom-tab response (no tabs array): ${data?.toString()?.take(500)}")
+                }
+            } catch (e: Exception) {
+                log("ERROR parsing bottom-tab body: ${e.message}")
+            }
+
+            if (token.isNotEmpty()) return token
         }
-        val t = try { JSONObject(xUser).optString("token", "") } catch (e: Exception) {
-            log("ERROR: Failed to parse X-User JSON: ${e.message}")
-            ""
-        }
-        if (t.isNotEmpty()) {
-            token = t
-            tokenAt = System.currentTimeMillis()
-            log("Token acquired: ${t.take(20)}…")
-        } else {
-            log("ERROR: Token field empty in X-User")
-        }
-        return t
+
+        log("ERROR: Failed to acquire token from any host candidate")
+        return ""
     }
 
     private suspend fun authed(block: suspend () -> Resp): Resp? {
@@ -257,11 +305,18 @@ class MovieBoxProvider : MainAPI() {
     data class EpisodeData(val subjectId: String, val se: Int, val ep: Int)
 
     private fun subjectOf(o: JSONObject): SearchResponse? {
-        val id = o.optString("subjectId").takeIf { it.isNotBlank() && it != "null" } ?: return null
+        val id = o.optString("subjectId").takeIf { it.isNotBlank() && it != "null" }
+            ?: o.optString("id").takeIf { it.isNotBlank() && it != "null" }
+            ?: return null
         val cover = o.optJSONObject("cover")?.optString("url")?.takeIf { it.startsWith("http") }
-        val title = o.optString("title").trim().ifBlank { "Untitled" }
-        val subjectType = o.optInt("subjectType", 1)
+            ?: o.optString("coverUrl")?.takeIf { it.startsWith("http") }
+            ?: o.optString("poster")?.takeIf { it.startsWith("http") }
+        val title = o.optString("title").trim()
+            .ifBlank { o.optString("name").trim() }
+            .ifBlank { "Untitled" }
+        val subjectType = o.optInt("subjectType", o.optInt("type", 1))
         val year = o.optString("releaseDate").take(4).toIntOrNull()
+            ?: o.optString("year").toIntOrNull()
 
         val tvType = when (subjectType) {
             2, 7 -> TvType.TvSeries
@@ -280,6 +335,10 @@ class MovieBoxProvider : MainAPI() {
         }
     }
 
+    /**
+     * Deep recursive extraction — subjects may be nested several levels deep
+     * in the API response with varying key names.
+     */
     private fun parseSubjects(d: JSONObject?): List<SearchResponse> {
         if (d == null) {
             log("parseSubjects: data is NULL")
@@ -287,87 +346,258 @@ class MovieBoxProvider : MainAPI() {
         }
         log("parseSubjects: keys=${d.keys().asSequence().toList()}")
         val out = mutableListOf<SearchResponse>()
-        for (key in listOf("items", "subjectList", "list", "results", "data", "subjects")) {
-            for (o in d.optJSONArray(key).objs()) {
+
+        // First try directly on d
+        subjectOf(d)?.let { out.add(it) }
+
+        // Then try common array keys
+        val arrayKeys = listOf("items", "subjectList", "list", "results", "data", "subjects",
+            "movies", "tvShows", "recommendList", "hotList", "genres", "rows", "sections",
+            "genreTopList", "contentList", "operateRows")
+
+        for (key in arrayKeys) {
+            val arr = d.optJSONArray(key) ?: continue
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+
+                // Try this object directly as a subject
                 subjectOf(o)?.let { out.add(it) }
-                // Grouped results with nested subject lists
-                for (inner in listOf("subjects", "subjectList", "items", "list")) {
-                    o.optJSONArray(inner).objs().mapNotNullTo(out) { subjectOf(it) }
+
+                // Look for nested subject arrays inside each item
+                for (innerKey in listOf("subjects", "subjectList", "items", "list",
+                    "contentList", "recommendList")) {
+                    o.optJSONArray(innerKey)?.let { innerArr ->
+                        for (j in 0 until innerArr.length()) {
+                            val inner = innerArr.optJSONObject(j) ?: continue
+                            subjectOf(inner)?.let { out.add(it) }
+                            // One more level deep for grouped results
+                            inner.optJSONObject("subject")?.let { subjectOf(it) }?.let { out.add(it) }
+                        }
+                    }
                 }
-                // Sometimes subject is nested one level
+
+                // Sometimes subject is a nested object
                 o.optJSONObject("subject")?.let { subjectOf(it) }?.let { out.add(it) }
+                o.optJSONObject("subjectInfo")?.let { subjectOf(it) }?.let { out.add(it) }
             }
         }
+
         log("parseSubjects: found ${out.size} subjects")
         return out.distinctBy { it.url }
+    }
+
+    // ================================================================ host parameter helpers
+
+    /** Build query params, optionally including host if we have one */
+    private fun withHost(vararg pairs: Pair<String, String>): List<Pair<String, String>> {
+        val q = pairs.toMutableList()
+        if (appHost.isNotEmpty()) q.add("host" to appHost)
+        return q
     }
 
     // ================================================================ main page
 
     override val mainPage = mainPageOf(
-        "trending" to "Trending",
-        "MOVIE" to "Movies",
-        "TVSHOW" to "TV Shows",
-        "ANIME" to "Anime",
-        "daily" to "Daily Picks",
+        "genre-top" to "Popular",
+        "genre-top-movie" to "Movies",
+        "genre-top-tv" to "TV Shows",
+        "tab-operating" to "Featured",
+        "filter-movie" to "All Movies",
     )
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         val items = when (request.data) {
-            "trending" -> fetchTrending(page)
-            "daily" -> fetchDaily()
-            else -> fetchCategory(request.data, page)
+            "genre-top" -> fetchGenreTop(null, page)
+            "genre-top-movie" -> fetchGenreTop("MOVIE", page)
+            "genre-top-tv" -> fetchGenreTop("TVSHOW", page)
+            "tab-operating" -> fetchTabOperating(page)
+            "filter-movie" -> fetchFilterItems("MOVIE", page)
+            else -> emptyList()
         }
         log("mainPage[${request.data}] page=$page → ${items.size} items")
         return newHomePageResponse(
             list = HomePageList(request.name, items),
-            hasNext = items.size >= 20
+            hasNext = items.size >= 10
         )
     }
 
-    private suspend fun fetchTrending(page: Int): List<SearchResponse> {
-        val r = authed {
-            request(mainUrl, "$BFF/subject-api/trending/v2",
-                query = listOf("page" to page.toString(), "pageSize" to "20", "host" to "moviebox.ph"))
+    /**
+     * genre-top: found in APK as the endpoint that populates home top-tab content.
+     * Tries both wefeed-mobile-bff and wefeed-fm-bff prefixes.
+     */
+    private suspend fun fetchGenreTop(category: String?, page: Int): List<SearchResponse> {
+        val results = mutableListOf<SearchResponse>()
+        val q = mutableListOf<Pair<String, String>>()
+        q.add("page" to page.toString())
+        q.add("pageSize" to "20")
+        if (category != null) q.add("category" to category)
+        if (appHost.isNotEmpty()) q.add("host" to appHost)
+
+        // Try multiple BFF prefixes — the APK references both
+        val bffPrefixes = listOf(BFF, "/wefeed-fm-bff")
+        for (bff in bffPrefixes) {
+            val path = "$bff/subject-api/genre-top"
+            log("Trying genre-top at $path")
+            val r = authed { request(mainUrl, path, query = q) }
+            val d = data(r)
+            if (d != null) {
+                results.addAll(parseSubjects(d))
+                if (results.isNotEmpty()) {
+                    log("genre-top SUCCESS at $path: ${results.size} items")
+                    return results
+                }
+            }
         }
-        return parseSubjects(data(r))
+
+        // Fallback: try trending/v2 without host param, then with discovered host
+        log("genre-top failed, trying trending/v2")
+        for (hostVal in listOfNotNull(null, appHost.takeIf { it.isNotEmpty() }, "moviebox.ph")) {
+            val tq = mutableListOf<Pair<String, String>>(
+                "page" to page.toString(),
+                "pageSize" to "20"
+            )
+            if (hostVal != null) tq.add("host" to hostVal)
+            val path = "$BFF/subject-api/trending/v2"
+            log("Trying $path host=${hostVal ?: "(none)"}")
+            val r = authed { request(mainUrl, path, query = tq) }
+            if (r != null && r.code == 200) {
+                val d = data(r)
+                if (d != null) {
+                    results.addAll(parseSubjects(d))
+                    if (results.isNotEmpty()) {
+                        log("trending/v2 SUCCESS with host=$hostVal: ${results.size} items")
+                        return results
+                    }
+                }
+            }
+        }
+
+        // Last resort: try list endpoint
+        if (category != null) {
+            log("trending failed, trying list endpoint")
+            for (hostVal in listOfNotNull(null, appHost.takeIf { it.isNotEmpty() })) {
+                val lq = mutableListOf<Pair<String, String>>(
+                    "category" to category,
+                    "page" to page.toString(),
+                    "pageSize" to "20"
+                )
+                if (hostVal != null) lq.add("host" to hostVal)
+                val path = "$BFF/subject-api/list"
+                log("Trying $path host=${hostVal ?: "(none)"}")
+                val r = authed { request(mainUrl, path, query = lq) }
+                if (r != null && r.code == 200) {
+                    val d = data(r)
+                    if (d != null) {
+                        results.addAll(parseSubjects(d))
+                        if (results.isNotEmpty()) return results
+                    }
+                }
+            }
+        }
+
+        return results
     }
 
-    private suspend fun fetchCategory(category: String, page: Int): List<SearchResponse> {
-        val r = authed {
-            request(mainUrl, "$BFF/subject-api/list",
-                query = listOf("category" to category, "page" to page.toString(), "pageSize" to "20", "host" to "moviebox.ph"))
+    /**
+     * tab-operating: found in APK — returns curated homepage rows.
+     */
+    private suspend fun fetchTabOperating(page: Int): List<SearchResponse> {
+        val results = mutableListOf<SearchResponse>()
+        val q = mutableListOf<Pair<String, String>>(
+            "page" to page.toString(),
+            "pageSize" to "20"
+        )
+        if (appHost.isNotEmpty()) q.add("host" to appHost)
+
+        // Try tab-operating endpoint
+        log("Trying tab-operating")
+        val r = authed { request(mainUrl, "$BFF/tab-operating", query = q) }
+        val d = data(r)
+        if (d != null) {
+            results.addAll(parseSubjects(d))
+            if (results.isNotEmpty()) return results
         }
-        return parseSubjects(data(r))
+
+        // Try tab-operating-page
+        log("Trying tab-operating-page")
+        val r2 = authed { request(mainUrl, "$BFF/tab-operating-page", query = q) }
+        val d2 = data(r2)
+        if (d2 != null) {
+            results.addAll(parseSubjects(d2))
+            if (results.isNotEmpty()) return results
+        }
+
+        // Try ugc/operating/tab-operating
+        log("Trying ugc/operating/tab-operating")
+        val r3 = authed { request(mainUrl, "$BFF/ugc/operating/tab-operating", query = q) }
+        val d3 = data(r3)
+        if (d3 != null) {
+            results.addAll(parseSubjects(d3))
+        }
+
+        return results
     }
 
-    private suspend fun fetchDaily(): List<SearchResponse> {
-        val r = authed {
-            request(mainUrl, "$BFF/subject-api/daily-movie-rec",
-                query = listOf("host" to "moviebox.ph"))
-        }
-        return parseSubjects(data(r))
+    /**
+     * filter-items: found in APK — returns filterable category listings.
+     */
+    private suspend fun fetchFilterItems(category: String, page: Int): List<SearchResponse> {
+        val q = mutableListOf<Pair<String, String>>(
+            "category" to category,
+            "page" to page.toString(),
+            "pageSize" to "20"
+        )
+        if (appHost.isNotEmpty()) q.add("host" to appHost)
+
+        log("Trying filter-items for $category")
+        val r = authed { request(mainUrl, "$BFF/subject-api/filter-items", query = q) }
+        val d = data(r)
+        return if (d != null) parseSubjects(d) else emptyList()
     }
 
     // ================================================================ search
 
     override suspend fun search(query: String): List<SearchResponse> {
         if (query.isBlank()) return emptyList()
-        val body = JSONObject().put("page", 1).put("perPage", 30).put("keyword", query).toString()
+        // Try POST with JSON body first (from APK — search/v2 is POST)
+        val body = JSONObject()
+            .put("page", 1)
+            .put("perPage", 30)
+            .put("keyword", query)
+        if (appHost.isNotEmpty()) body.put("host", appHost)
+
         val r = authed {
             request(mainUrl, "$BFF/subject-api/search/v2",
-                accept = JSON_TYPE, contentType = "application/json; charset=utf-8", body = body)
+                accept = JSON_TYPE, contentType = "application/json; charset=utf-8",
+                body = body.toString())
         }
-        return parseSubjects(data(r))
+        val results = parseSubjects(data(r))
+        if (results.isNotEmpty()) return results
+
+        // Fallback: GET search with query param
+        log("search/v2 POST failed, trying GET search")
+        val q = mutableListOf<Pair<String, String>>(
+            "keyword" to query,
+            "page" to "1",
+            "pageSize" to "30"
+        )
+        if (appHost.isNotEmpty()) q.add("host" to appHost)
+
+        val r2 = authed {
+            request(mainUrl, "$BFF/subject-api/search", query = q)
+        }
+        return parseSubjects(data(r2))
     }
 
     // ================================================================ load (details)
 
     override suspend fun load(url: String): LoadResponse {
         val linkData = parseJson<LinkData>(url)
+        val q = mutableListOf<Pair<String, String>>("subjectId" to linkData.id)
+        if (appHost.isNotEmpty()) q.add("host" to appHost)
+
         val r = authed {
-            request(mainUrl, "$BFF/subject-api/get",
-                query = listOf("subjectId" to linkData.id, "host" to "moviebox.ph"))
+            request(mainUrl, "$BFF/subject-api/get", query = q)
         }
         val d = data(r) ?: throw ErrorLoadingException("Failed to load details")
         val subject = d.optJSONObject("subject") ?: d
@@ -427,10 +657,11 @@ class MovieBoxProvider : MainAPI() {
 
     private suspend fun fetchEpisodes(subjectId: String): List<Episode> {
         val episodes = mutableListOf<Episode>()
+        val q = mutableListOf<Pair<String, String>>("subjectId" to subjectId)
+        if (appHost.isNotEmpty()) q.add("host" to appHost)
 
         val r = authed {
-            request(mainUrl, "$BFF/subject-api/season-info/v2",
-                query = listOf("subjectId" to subjectId, "host" to "moviebox.ph"))
+            request(mainUrl, "$BFF/subject-api/season-info/v2", query = q)
         }
         val d = data(r)
         val seasons = d?.optJSONArray("seasons") ?: d?.optJSONArray("list") ?: d?.optJSONArray("items")
@@ -461,8 +692,7 @@ class MovieBoxProvider : MainAPI() {
         if (episodes.isEmpty()) {
             log("No season-info, trying resource/v2")
             val rr = authed {
-                request(mainUrl, "$BFF/subject-api/resource/v2",
-                    query = listOf("subjectId" to subjectId, "host" to "moviebox.ph"))
+                request(mainUrl, "$BFF/subject-api/resource/v2", query = q)
             }
             val rd = data(rr)
             (rd?.optJSONArray("list") ?: rd?.optJSONArray("resources") ?: rd?.optJSONArray("items"))?.let { arr ->
@@ -496,7 +726,7 @@ class MovieBoxProvider : MainAPI() {
         val epData = parseJson<EpisodeData>(data)
         var found = false
 
-        val q = listOf(
+        val q = mutableListOf(
             "subjectId" to epData.subjectId,
             "se" to epData.se.toString(),
             "ep" to epData.ep.toString(),
@@ -582,10 +812,12 @@ class MovieBoxProvider : MainAPI() {
     }
 
     private suspend fun loadSubtitles(epData: EpisodeData, callback: (SubtitleFile) -> Unit) {
+        val q = mutableListOf<Pair<String, String>>("subjectId" to epData.subjectId)
+        if (appHost.isNotEmpty()) q.add("host" to appHost)
+
         try {
             val r = authed {
-                request(mainUrl, "$BFF/subject-api/get-stream-captions",
-                    query = listOf("subjectId" to epData.subjectId, "host" to "moviebox.ph"))
+                request(mainUrl, "$BFF/subject-api/get-stream-captions", query = q)
             }
             val d = data(r)
             for (c in d?.optJSONArray("extCaptions").objs() + d?.optJSONArray("captions").objs() + d?.optJSONArray("list").objs()) {
@@ -597,8 +829,7 @@ class MovieBoxProvider : MainAPI() {
 
         try {
             val r = authed {
-                request(mainUrl, "$BFF/subject-api/get-ext-captions",
-                    query = listOf("subjectId" to epData.subjectId, "host" to "moviebox.ph"))
+                request(mainUrl, "$BFF/subject-api/get-ext-captions", query = q)
             }
             val d = data(r)
             for (c in d?.optJSONArray("list").objs() + d?.optJSONArray("captions").objs()) {

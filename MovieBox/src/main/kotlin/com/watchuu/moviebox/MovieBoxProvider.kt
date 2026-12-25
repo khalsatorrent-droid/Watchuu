@@ -214,7 +214,7 @@ class MovieBoxProvider : MainAPI() {
             ?: coverUrl(subject.optJSONObject("coverWide"))
         val description = subject.str("description") ?: subject.str("desc")
         val year = subject.intOrNull("year")
-        val rating = subject.optDouble("score", 0.0)
+        val rating = subject.optDouble("score", 0.0).takeIf { it > 0.0 }?.let { Score.from10(it) }
         val category = subject.str("category") ?: linkData.category
         val duration = subject.intOrNull("duration") // in minutes
 
@@ -255,7 +255,7 @@ class MovieBoxProvider : MainAPI() {
                 this.backgroundPosterUrl = backdrop
                 this.plot = description
                 this.year = year
-                this.score = if (rating > 0) (rating * 1000).toInt() else null
+                this.score = rating
                 this.tags = genres
                 this.actors = actors
                 this.duration = duration
@@ -269,7 +269,7 @@ class MovieBoxProvider : MainAPI() {
                 this.backgroundPosterUrl = backdrop
                 this.plot = description
                 this.year = year
-                this.score = if (rating > 0) (rating * 1000).toInt() else null
+                this.score = rating
                 this.tags = genres
                 this.actors = actors
                 this.duration = duration
@@ -431,7 +431,7 @@ class MovieBoxProvider : MainAPI() {
         return found
     }
 
-    private fun extractPlayUrls(
+    private suspend fun extractPlayUrls(
         data: JSONObject,
         callback: (ExtractorLink) -> Unit,
     ): Boolean {

@@ -3,6 +3,7 @@ package com.watchuu.moviebox
 import android.util.Base64
 import android.util.Log
 import com.lagradost.cloudstream3.*
+import com.watchuu.moviebox.MovieBoxSettings
 import com.lagradost.cloudstream3.utils.*
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
@@ -43,6 +44,11 @@ class MovieBoxProvider : MainAPI() {
             "https://api4.aoneroom.com",
             "https://api3.aoneroom.com",
         )
+    }
+
+    private fun log(msg: String) {
+        Log.d(TAG, msg)
+        MovieBoxSettings.log(msg)
     }
 
     private val secretBytes: ByteArray by lazy { Base64.decode(SECRET, Base64.DEFAULT) }
@@ -161,7 +167,7 @@ class MovieBoxProvider : MainAPI() {
         val qs = query.joinToString("&") { (k, v) -> "${enc(k)}=${enc(v)}" }
         val url = "$base$path" + if (qs.isNotEmpty()) "?$qs" else ""
 
-        Log.d(TAG, ">> $method $url auth=${if (auth.isNotEmpty()) auth.take(12) + "…" else "NONE"}")
+        log(">> $method $url auth=${if (auth.isNotEmpty()) auth.take(12) + "…" else "NONE"}")
 
         val r = if (body != null) {
             app.post(url, headers = headers,
@@ -171,7 +177,7 @@ class MovieBoxProvider : MainAPI() {
             app.get(url, headers = headers, timeout = timeout)
         }
 
-        Log.d(TAG, "<< ${r.code} body=${r.text.take(300)}")
+        log("<< ${r.code} body=${r.text.take(500)}")
         return Resp(r.code, r.text, r.headers)
     }
 
@@ -179,7 +185,7 @@ class MovieBoxProvider : MainAPI() {
 
     private suspend fun ensureToken(force: Boolean = false): String {
         if (!force && token.isNotEmpty() && System.currentTimeMillis() - tokenAt < 3_600_000L) return token
-        Log.d(TAG, "Bootstrapping token via bottom-tab…")
+        log("Bootstrapping token via bottom-tab…")
         val r = request(
             mainUrl,
             "$BFF/subject-api/bottom-tab",
@@ -188,32 +194,38 @@ class MovieBoxProvider : MainAPI() {
             auth = "",   // empty = no auth = sends X-Client-Token instead
         )
         val xUser = r.headers["X-User"] ?: r.headers["x-user"]
-        Log.d(TAG, "X-User header: ${xUser?.take(200)}")
+        log("X-User header: ${xUser?.take(200)}")
         if (xUser.isNullOrBlank()) {
-            Log.e(TAG, "No X-User header in response. HTTP=${r.code} body=${r.text.take(200)}")
+            log("ERROR: No X-User header in response. HTTP=${r.code} body=${r.text.take(500)}")
             return ""
         }
         val t = try { JSONObject(xUser).optString("token", "") } catch (e: Exception) {
-            Log.e(TAG, "Failed to parse X-User JSON: ${e.message}")
+            log("ERROR: Failed to parse X-User JSON: ${e.message}")
             ""
         }
         if (t.isNotEmpty()) {
             token = t
             tokenAt = System.currentTimeMillis()
-            Log.d(TAG, "Token acquired: ${t.take(20)}…")
+            log("Token acquired: ${t.take(20)}…")
         } else {
-            Log.e(TAG, "Token field empty in X-User")
+            log("ERROR: Token field empty in X-User")
         }
         return t
     }
 
     private suspend fun authed(block: suspend () -> Resp): Resp? {
-        try { ensureToken() } catch (_: Exception) {}
-        var r = block()
+        try { ensureToken() } catch (e: Exception) { log("ERROR ensureToken: ${e.message}") }
+        var r = try { block() } catch (e: Exception) {
+            log("ERROR authed request: ${e.message}")
+            return null
+        }
         if (r.code == 401) {
-            Log.d(TAG, "Got 401, forcing token refresh")
-            try { ensureToken(force = true) } catch (_: Exception) {}
-            r = block()
+            log("Got 401, forcing token refresh")
+            try { ensureToken(force = true) } catch (e: Exception) { log("ERROR token refresh: ${e.message}") }
+            r = try { block() } catch (e: Exception) {
+                log("ERROR authed retry: ${e.message}")
+                return null
+            }
         }
         return r
     }
@@ -222,15 +234,15 @@ class MovieBoxProvider : MainAPI() {
 
     private fun data(r: Resp?): JSONObject? {
         if (r == null || r.code !in 200..299) {
-            Log.e(TAG, "HTTP ${r?.code}")
+            log("ERROR: HTTP ${r?.code}")
             return null
         }
         val o = try { JSONObject(r.text) } catch (e: Exception) {
-            Log.e(TAG, "JSON parse error: ${e.message} — ${r.text.take(100)}")
+            log("ERROR: JSON parse error: ${e.message} — ${r.text.take(300)}")
             return null
         }
         if (o.optInt("code", -1) != 0) {
-            Log.e(TAG, "API error code=${o.optInt("code")} msg=${o.optString("msg")}")
+            log("ERROR: API error code=${o.optInt("code")} msg=${o.optString("msg")} body=${r.text.take(500)}")
             return null
         }
         return o.optJSONObject("data")
@@ -269,7 +281,11 @@ class MovieBoxProvider : MainAPI() {
     }
 
     private fun parseSubjects(d: JSONObject?): List<SearchResponse> {
-        if (d == null) return emptyList()
+        if (d == null) {
+            log("parseSubjects: data is NULL")
+            return emptyList()
+        }
+        log("parseSubjects: keys=${d.keys().asSequence().toList()}")
         val out = mutableListOf<SearchResponse>()
         for (key in listOf("items", "subjectList", "list", "results", "data", "subjects")) {
             for (o in d.optJSONArray(key).objs()) {
@@ -282,6 +298,7 @@ class MovieBoxProvider : MainAPI() {
                 o.optJSONObject("subject")?.let { subjectOf(it) }?.let { out.add(it) }
             }
         }
+        log("parseSubjects: found ${out.size} subjects")
         return out.distinctBy { it.url }
     }
 
@@ -301,7 +318,7 @@ class MovieBoxProvider : MainAPI() {
             "daily" -> fetchDaily()
             else -> fetchCategory(request.data, page)
         }
-        Log.d(TAG, "mainPage[${request.data}] page=$page → ${items.size} items")
+        log("mainPage[${request.data}] page=$page → ${items.size} items")
         return newHomePageResponse(
             list = HomePageList(request.name, items),
             hasNext = items.size >= 20
@@ -442,7 +459,7 @@ class MovieBoxProvider : MainAPI() {
 
         // Fallback: resource/v2
         if (episodes.isEmpty()) {
-            Log.d(TAG, "No season-info, trying resource/v2")
+            log("No season-info, trying resource/v2")
             val rr = authed {
                 request(mainUrl, "$BFF/subject-api/resource/v2",
                     query = listOf("subjectId" to subjectId, "host" to "moviebox.ph"))
@@ -464,7 +481,7 @@ class MovieBoxProvider : MainAPI() {
             }
         }
 
-        Log.d(TAG, "fetchEpisodes($subjectId) → ${episodes.size} episodes")
+        log("fetchEpisodes($subjectId) → ${episodes.size} episodes")
         return episodes
     }
 
@@ -494,7 +511,7 @@ class MovieBoxProvider : MainAPI() {
                 }
                 val d = data(r)
                 val streams = d?.optJSONArray("streams").objs()
-                Log.d(TAG, "play-info/v2 $host → ${streams.size} streams")
+                log("play-info/v2 $host → ${streams.size} streams")
 
                 for (s in streams) {
                     val url = s.optString("url").trim()
@@ -534,7 +551,7 @@ class MovieBoxProvider : MainAPI() {
                     found = true
                 }
                 if (found) break
-            } catch (_: Exception) {}
+            } catch (e: Exception) { log("ERROR play-info/v2 $host: ${e.message}") }
         }
 
         // Fallback: play-info v1
@@ -555,12 +572,12 @@ class MovieBoxProvider : MainAPI() {
                     callback(newExtractorLink(name, name, url, type) { this.referer = "$mainUrl/" })
                     found = true
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) { log("ERROR play-info v1: ${e.message}") }
         }
 
         // Subtitles
         loadSubtitles(epData, subtitleCallback)
-        Log.d(TAG, "loadLinks(${epData.subjectId} S${epData.se}E${epData.ep}) found=$found")
+        log("loadLinks(${epData.subjectId} S${epData.se}E${epData.ep}) found=$found")
         return found
     }
 
@@ -576,7 +593,7 @@ class MovieBoxProvider : MainAPI() {
                 val lang = c.optString("lanName").ifBlank { c.optString("language").ifBlank { c.optString("lan").ifBlank { "Unknown" } } }
                 callback(SubtitleFile(lang, url))
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) { log("ERROR stream-captions: ${e.message}") }
 
         try {
             val r = authed {
@@ -589,6 +606,6 @@ class MovieBoxProvider : MainAPI() {
                 val lang = c.optString("lanName").ifBlank { c.optString("language").ifBlank { "Unknown" } }
                 callback(SubtitleFile("$lang (Ext)", url))
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) { log("ERROR ext-captions: ${e.message}") }
     }
 }

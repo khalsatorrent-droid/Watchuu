@@ -7,6 +7,8 @@ import android.content.Context
 @CloudstreamPlugin
 class MovieBoxPlugin : Plugin() {
     override fun load(context: Context) {
+        MovieBoxSettings.init(context)
         registerMainAPI(MovieBoxProvider())
+        openSettings = { ctx -> MovieBoxSettings.show(ctx) }
     }
 }

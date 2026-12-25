@@ -255,7 +255,7 @@ class MovieBoxProvider : MainAPI() {
                 this.backgroundPosterUrl = backdrop
                 this.plot = description
                 this.year = year
-                this.rating = if (rating > 0) (rating * 1000).toInt() else null
+                this.score = if (rating > 0) (rating * 1000).toInt() else null
                 this.tags = genres
                 this.actors = actors
                 this.duration = duration
@@ -269,7 +269,7 @@ class MovieBoxProvider : MainAPI() {
                 this.backgroundPosterUrl = backdrop
                 this.plot = description
                 this.year = year
-                this.rating = if (rating > 0) (rating * 1000).toInt() else null
+                this.score = if (rating > 0) (rating * 1000).toInt() else null
                 this.tags = genres
                 this.actors = actors
                 this.duration = duration
@@ -446,14 +446,15 @@ class MovieBoxProvider : MainAPI() {
             val quality = detectQuality(data, url)
             val isM3u8 = url.contains(".m3u8") || url.contains("/m3u8")
 
-            callback(ExtractorLink(
-                source = name,
-                name = "$name ${qualityLabel(quality)}",
-                url = url,
-                referer = mainUrl,
-                quality = quality,
-                isM3u8 = isM3u8,
-            ))
+            callback(newExtractorLink(
+                name,
+                "$name ${qualityLabel(quality)}",
+                url,
+                if (isM3u8) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
+            ) {
+                this.quality = quality
+                this.referer = mainUrl
+            })
             found = true
         }
 
@@ -473,14 +474,15 @@ class MovieBoxProvider : MainAPI() {
                 val label = def.str("definition") ?: def.str("quality") ?: def.str("name") ?: qualityLabel(quality)
                 val isM3u8 = url.contains(".m3u8")
 
-                callback(ExtractorLink(
-                    source = name,
-                    name = "$name $label",
-                    url = url,
-                    referer = mainUrl,
-                    quality = quality,
-                    isM3u8 = isM3u8,
-                ))
+                callback(newExtractorLink(
+                    name,
+                    "$name $label",
+                    url,
+                    if (isM3u8) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
+                ) {
+                    this.quality = quality
+                    this.referer = mainUrl
+                })
                 found = true
             }
         }
@@ -492,7 +494,7 @@ class MovieBoxProvider : MainAPI() {
         // From explicit field
         val defStr = obj.str("definition") ?: obj.str("quality") ?: obj.str("resolution") ?: ""
         return when {
-            defStr.contains("4k", true) || defStr.contains("2160") -> Qualities.UHD4k.value
+            defStr.contains("4k", true) || defStr.contains("2160") -> Qualities.P2160.value
             defStr.contains("1080") || defStr.contains("fhd", true) -> Qualities.P1080.value
             defStr.contains("720") || defStr.contains("hd", true) -> Qualities.P720.value
             defStr.contains("480") || defStr.contains("sd", true) -> Qualities.P480.value
@@ -506,7 +508,7 @@ class MovieBoxProvider : MainAPI() {
     }
 
     private fun qualityLabel(q: Int): String = when (q) {
-        Qualities.UHD4k.value -> "4K"
+        Qualities.P2160.value -> "4K"
         Qualities.P1080.value -> "1080p"
         Qualities.P720.value -> "720p"
         Qualities.P480.value -> "480p"

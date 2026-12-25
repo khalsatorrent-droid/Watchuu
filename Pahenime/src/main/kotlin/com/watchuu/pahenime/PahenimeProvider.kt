@@ -23,11 +23,14 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Pahenime (pahenime.com) - anime streaming.
@@ -228,6 +231,47 @@ class PahenimeProvider : MainAPI() {
             loadLinksRaw(data, isCasting, subtitleCallback, __cb)
         }
 
+    /** Has the site prepare the stream on one of its servers: its address there, or null when the site gives none. */
+    private suspend fun startStream(w: PahenimeProxy.Watch, server: String): String? {
+        val body = JSONObject()
+            .put("quality", w.quality)
+            .put("audioIndex", w.audio)
+            .put("serverUrl", server)
+        val res = app.post(
+            "$SITE/stream/start/${w.episode}",
+            headers = headers() + ("Content-Type" to "application/json"),
+            requestBody = body.toString().toRequestBody(jsonMedia),
+            timeout = 60L,
+            interceptor = cf,
+        )
+        return JSONObject(res.text).optString("streamUrl").ifBlank { null }
+    }
+
+    private class Known(val at: Long, val json: JSONObject)
+    private val known = ConcurrentHashMap<String, Known>()
+
+    /** The episode's servers, qualities and audio tracks (kept for ten minutes). */
+    private suspend fun metadata(epId: String): JSONObject {
+        val now = System.currentTimeMillis()
+        known[epId]?.takeIf { now - it.at < 10 * 60_000L }?.let { return it.json }
+        val j = JSONObject(app.get("$SITE/stream/metadata/$epId", headers = headers(), timeout = 60L, interceptor = cf).text)
+        if (known.size > 100) known.clear()
+        if ((j.optJSONArray("resolutions")?.length() ?: 0) > 0) known[epId] = Known(now, j)
+        return j
+    }
+
+    private fun serversOf(meta: JSONObject): List<String> {
+        val a = meta.optJSONArray("servers") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() } }
+    }
+
+    init {
+        PahenimeProxy.log = { dbg(it) }
+        PahenimeProxy.starter = { w, server -> runBlocking { withTimeoutOrNull(25_000L) { startStream(w, server) } } }
+        PahenimeProxy.servers = { ep -> runBlocking { withTimeoutOrNull(20_000L) { serversOf(metadata(ep)) } }.orEmpty() }
+        PahenimeProxy.open()
+    }
+
     private suspend fun loadLinksRaw(
         data: String,
         isCasting: Boolean,
@@ -238,14 +282,15 @@ class PahenimeProvider : MainAPI() {
         if (epId.isBlank()) return false
         dbg("loadLinks episode=$epId")
 
-        val meta = JSONObject(app.get("$SITE/stream/metadata/$epId", headers = headers(), timeout = 60L, interceptor = cf).text)
-        val serverUrl = meta.optJSONArray("servers")?.optJSONObject(0)?.optString("url").orEmpty()
+        val meta = metadata(epId)
+        PahenimeProxy.checkServers(serversOf(meta))
         val qualities = ArrayList<String>()
         val resolutions = meta.optJSONArray("resolutions")
         if (resolutions != null) for (i in 0 until resolutions.length()) {
             resolutions.optJSONObject(i)?.optString("quality")?.takeIf { it.isNotBlank() }?.let(qualities::add)
         }
-        if (qualities.isEmpty()) qualities.addAll(listOf("1080p", "720p", "480p"))
+        val named = qualities.isNotEmpty()
+        if (!named) qualities.addAll(listOf("1080p", "720p", "480p"))
 
         // Audio tracks: the site's player offers one per language on dual-audio episodes. The key
         // name is not documented, so read whichever array is present; fall back to track 0.
@@ -267,20 +312,10 @@ class PahenimeProvider : MainAPI() {
         val jobs = qualities.flatMap { q -> audios.mapIndexed { n, a -> Triple(q, a, n) } }
         val emitted = jobs.amap { (quality, audio, n) ->
             try {
-                val body = JSONObject()
-                    .put("quality", quality)
-                    .put("audioIndex", audio.first)
-                    .put("serverUrl", serverUrl)
-                val res = app.post(
-                    "$SITE/stream/start/$epId",
-                    headers = headers() + ("Content-Type" to "application/json"),
-                    requestBody = body.toString().toRequestBody(jsonMedia),
-                    timeout = 60L,
-                    interceptor = cf,
-                )
-                val streamUrl = JSONObject(res.text).optString("streamUrl")
-                if (streamUrl.isBlank()) return@amap 0
-                val local = PahenimeProxy.playlist(streamUrl)
+                val watch = PahenimeProxy.Watch(epId, quality, audio.first)
+                // a quality the site did not name is only offered when there is a stream
+                if (!named && !PahenimeProxy.exists(watch)) return@amap 0
+                val local = PahenimeProxy.playlist(watch)
                 val audioLabel = if (audios.size > 1) " · " + audio.second.ifBlank { "Audio ${n + 1}" } else ""
                 callback.invoke(
                     newExtractorLink(name, "$name $quality$audioLabel · Hardsub", local, ExtractorLinkType.M3U8) {
@@ -295,6 +330,8 @@ class PahenimeProvider : MainAPI() {
                 0
             }
         }.sum()
+        // the best one is made ready before it is played, as the site's own player does
+        if (named) PahenimeProxy.prepare(PahenimeProxy.Watch(epId, qualities.maxByOrNull { qOf(it) } ?: qualities[0], audios[0].first))
         dbg("loadLinks emitted=$emitted")
         if (emitted == 0) throw ErrorLoadingException("Pahenime: no stream available for this episode")
         return true

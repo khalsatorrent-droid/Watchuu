@@ -113,11 +113,14 @@ class MovieBoxProvider : MainAPI() {
     }
 
     /** Extract guest bearer from response's x-user header */
-    private fun captureBearer(resp: NRequestCreator.Companion.NResponseWrapper) {
+    private fun captureBearer(headers: okhttp3.Headers) {
         if (bearerToken == null) {
-            val xUser = resp.headers["x-user"]
-            if (!xUser.isNullOrBlank()) {
-                bearerToken = xUser
+            val xUser = headers["X-User"] ?: headers["x-user"] ?: return
+            val token = try {
+                JSONObject(xUser).optString("token", "")
+            } catch (_: Exception) { xUser }
+            if (token.isNotEmpty()) {
+                bearerToken = token
             }
         }
     }
@@ -134,7 +137,7 @@ class MovieBoxProvider : MainAPI() {
             "?" + params.entries.joinToString("&") { "${it.key}=${it.value}" }
         } else ""
         val resp = app.get("$mainUrl$fullPath$query", headers = headers)
-        captureBearer(resp)
+        captureBearer(resp.headers)
         val text = resp.text
         if (text.isBlank() || text.trim().all { it.isDigit() }) {
             return JSONObject().put("error", text)
@@ -155,7 +158,7 @@ class MovieBoxProvider : MainAPI() {
             headers = headers,
             requestBody = bodyBytes.toRequestBody("application/json;charset=UTF-8".toMediaType()),
         )
-        captureBearer(resp)
+        captureBearer(resp.headers)
         val text = resp.text
         if (text.isBlank() || text.trim().all { it.isDigit() }) {
             return JSONObject().put("error", text)

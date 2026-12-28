@@ -1194,6 +1194,26 @@
         "fileHash": "sha256-605c37d68934f37d74006a72fcfc777f9c76c577124ca62df9dcda88361b9376"
     },
     {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/UnusualPornX.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "UnusualPornX",
+        "internalName": "UnusualPornX",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Videos from unusualpornx.com - latest, most viewed, top rated, every category and paged search, with 480p and 720p playback",
+        "fileSize": 60305,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "NSFW"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=unusualpornx.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-314e691f457b0c7e2a27e36d99871009db0c0bcf8cab76b55d681586b4c1dda7"
+    },
+    {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Vedu.cs3",
         "status": 1,
         "version": 10,

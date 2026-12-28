@@ -738,5 +738,90 @@
         "iconUrl": "https://www.google.com/s2/favicons?domain=vivarium.su&sz=128",
         "apiVersion": 1,
         "fileHash": "sha256-e8771523928913d18c309359dde319f126397d3b35cf7a705b99b76c5f88e7d8"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/SubSL.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "SubSL",
+        "internalName": "SubSL",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV shows from subSL (subsl.top) - direct 720p/1080p streams with Sinhala subtitles",
+        "fileSize": 63375,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "AsianDrama"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=subsl.top&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-e5d4a9cf2d88974b727d7277f6fa202ead7ccac02f15b7625172ffb62e0f4717"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Arc018.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "Arc018",
+        "internalName": "Arc018",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV series from ARC018 (arc018.stream) - HD streams from Vidmoly",
+        "fileSize": 65718,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=arc018.stream&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-0b12420b833ef899562d2e8d69c8388b70651befeedd5c72a1c6cb789ab1a126"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/M4uHD.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "M4uHD",
+        "internalName": "M4uHD",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV series from M4uHD (m4uhd.vip) - HD streams from the site's own player",
+        "fileSize": 66348,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=m4uhd.vip&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-ed27d1f4f766f515edef747c69204505cb76958e26ac06ebad7fa433572ec48a"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/PrimeWire.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "PrimeWire",
+        "internalName": "PrimeWire",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV shows from PrimeWire (primewire.mov) - community links to Voe, Dood, Vidmoly, Streamwish, Filemoon and more. The first video may take longer while the site's Cloudflare check clears",
+        "fileSize": 65635,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=primewire.mov&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-8b7702ebb2eeb3a2d070d3b08e933254f507afc326c4140913b70df515bb318b"
     }
 ]

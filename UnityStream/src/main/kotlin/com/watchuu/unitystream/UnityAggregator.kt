@@ -212,8 +212,9 @@ object UnityAggregator {
     private val SUITED_TYPES = MOVIE_TYPES + SERIES_TYPES
 
     /**
-     * Names that mark an adult extension. Providers that type themselves NSFW are already skipped;
-     * this catches ones that use the generic Movie / TvSeries types.
+     * Names that mark an adult extension. Ones typed only NSFW have no suited type and are skipped anyway;
+     * this catches ones that use the generic Movie / TvSeries types. A normal extension that also lists
+     * NSFW is searched, but its NSFW results are ignored (see toResults).
      */
     private val ADULT_WORDS = listOf(
         "porn", "xxx", "nsfw", "adult", "hentai", "jav", "erotic", "milf", "fetish", "bdsm", "nude", "sex",
@@ -245,7 +246,6 @@ object UnityAggregator {
         if (api.vpnStatus == VPNStatus.Torrent) return true
         val types = api.supportedTypes
         if (types.isEmpty()) return true
-        if (TvType.NSFW in types) return true
         if (types.none { it in SUITED_TYPES }) return true
         val text = (api.name + " " + api.mainUrl + " " + (api.sourcePlugin ?: "")).lowercase()
         val tokens = text.split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
@@ -259,11 +259,12 @@ object UnityAggregator {
             .filter { api ->
                 if (api === self) return@filter false
                 if (api.name.equals(self.name, true) && api.mainUrl == self.mainUrl) return@filter false
-                if (isBlockedProvider(api)) return@filter false
-                api.supportedTypes.any { it in wanted }
+                !isBlockedProvider(api)
             }
             .sortedWith(
-                compareByDescending<MainAPI> { (stats[it.name]?.lastSuccessAt ?: 0L) > 0L }
+                // extensions often list too few types, so the others are still asked, after the suited ones
+                compareByDescending<MainAPI> { api -> api.supportedTypes.any { it in wanted } }
+                    .thenByDescending { (stats[it.name]?.lastSuccessAt ?: 0L) > 0L }
                     .thenBy { isLowGrade(it) }
                     .thenByDescending { stats[it.name]?.lastLinks ?: 0 }
                     .thenBy { it.name.lowercase() }
@@ -432,9 +433,9 @@ object UnityAggregator {
     private fun yearOf(resp: SearchResponse): Int? = com.watchuu.unitystream.yearOf(resp)
 
     private fun toResults(list: List<SearchResponse>?): List<TitleResult> = list.orEmpty().mapNotNull { r ->
-        val u = r.url?.trim().orEmpty()
-        val n = r.name?.trim().orEmpty()
-        if (u.isBlank() || n.isBlank()) null else TitleResult(n, u, yearOf(r), r.type)
+        val u = r.url.trim()
+        val n = r.name.trim()
+        if (r.type == TvType.NSFW || u.isBlank() || n.isBlank()) null else TitleResult(n, u, yearOf(r), r.type)
     }
 
     /**

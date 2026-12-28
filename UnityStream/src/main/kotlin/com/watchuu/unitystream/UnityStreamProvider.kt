@@ -7,6 +7,7 @@ import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.HomePageResponse
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.LoadResponse.Companion.addImdbId
+import com.lagradost.cloudstream3.LoadResponse.Companion.addSimklId
 import com.lagradost.cloudstream3.LoadResponse.Companion.addTMDbId
 import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.lagradost.cloudstream3.MainAPI
@@ -216,6 +217,19 @@ class UnityStreamProvider : MainAPI() {
         }
     }
 
+    /**
+     * The ids CloudStream tracks the title by (Simkl). One certain id only: the app takes any list entry
+     * that shares one of them, and a TMDB number can belong to both a movie and an unrelated series.
+     * A missing id must not be passed on either, the app would store it as the text "null".
+     */
+    private fun LoadResponse.addSyncIds(imdb: String?, tmdb: String, simkl: Int?) {
+        when {
+            imdb != null -> addImdbId(imdb)
+            simkl != null -> addSimklId(simkl)
+            type == TvType.Movie || !UnitySimkl.connected -> addTMDbId(tmdb)
+        }
+    }
+
     // ------------------------------------------------------------------ home
 
     override val mainPage = mainPageOf(
@@ -286,6 +300,7 @@ class UnityStreamProvider : MainAPI() {
                 episode = null,
                 episodeTitle = null,
                 seasonCounts = emptyMap(),
+                pageUrl = url,
             )
             return newMovieLoadResponse(title, url, TvType.Movie, play.toJson()) {
                 this.posterUrl = UnityTmdb.poster(str(d, "poster_path"))
@@ -298,8 +313,7 @@ class UnityStreamProvider : MainAPI() {
                 this.contentRating = certificationOf(d, false)
                 this.actors = actorsOf(d)
                 this.recommendations = recommendationsOf(d, false)
-                addImdbId(imdb)
-                addTMDbId(id)
+                addSyncIds(imdb, id, null)
                 addTrailer(trailerOf(d))
             }
         }
@@ -368,6 +382,7 @@ class UnityStreamProvider : MainAPI() {
             }
             if (eps.isEmpty()) return null
 
+            val simkl = if (imdb == null) UnitySimkl.seriesId(id) else null
             return newTvSeriesLoadResponse(title, url, TvType.TvSeries, eps) {
                 this.posterUrl = UnityTmdb.poster(str(d, "poster_path"))
                 this.backgroundPosterUrl = UnityTmdb.backdrop(str(d, "backdrop_path"))
@@ -383,8 +398,7 @@ class UnityStreamProvider : MainAPI() {
                 this.contentRating = certificationOf(d, true)
                 this.actors = actorsOf(d)
                 this.recommendations = recommendationsOf(d, true)
-                addImdbId(imdb)
-                addTMDbId(id)
+                addSyncIds(imdb, id, simkl)
                 addTrailer(trailerOf(d))
             }
         }
@@ -425,6 +439,10 @@ class UnityStreamProvider : MainAPI() {
                 val draft = parsed ?: PlayData.fromCardUrl(data) ?: return false
                 hydrate(draft) ?: return false
             }
+        }
+        if (!play.isSeries) play.pageUrl?.let { page ->
+            // the same id the app derives from the page url for the saved position
+            runCatching { UnitySimkl.followMovie(play, page.replace(mainUrl, "").replace("/", "").hashCode()) }
         }
         return UnityAggregator.collectLinks(this, data, play, isCasting, subtitleCallback, callback)
     }

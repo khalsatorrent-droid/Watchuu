@@ -60,6 +60,8 @@ data class PlayData(
     val episode: Int?,
     val episodeTitle: String?,
     val seasonCounts: Map<Int, Int>,
+    /** The page this was opened from; the app keeps a movie's position under it. */
+    val pageUrl: String? = null,
 ) {
     val isSeries: Boolean get() = kind == "series" && season != null && episode != null
 
@@ -101,6 +103,7 @@ data class PlayData(
         season?.let { o.put("season", it) }
         episode?.let { o.put("episode", it) }
         episodeTitle?.let { o.put("epTitle", it) }
+        pageUrl?.let { o.put("page", it) }
         if (seasonCounts.isNotEmpty()) {
             val c = JSONObject()
             seasonCounts.forEach { (k, v) -> c.put(k.toString(), v) }
@@ -155,6 +158,7 @@ data class PlayData(
                 episode = o.optInt("episode", 0).takeIf { it > 0 && kind == "series" },
                 episodeTitle = o.optString("epTitle").trim().takeIf { it.isNotEmpty() },
                 seasonCounts = counts,
+                pageUrl = o.optString("page").trim().takeIf { it.isNotEmpty() },
             )
         }
 
@@ -188,10 +192,10 @@ object UnityAggregator {
     private const val TAG = "UnityStream"
 
     /** Safety limit for the whole search; it normally ends when the last extension has answered. */
-    private const val HARD_DEADLINE_MS = 210_000L
+    private const val HARD_DEADLINE_MS = 450_000L
 
     /** What the app is asked to allow for loadLinks: longer than our own limit, so ours ends first. */
-    const val APP_TIMEOUT_MS = 240_000L
+    const val APP_TIMEOUT_MS = 480_000L
 
     // per-extension limits (ms)
     private const val PROVIDER_TIMEOUT_MS = 90_000L
@@ -200,7 +204,6 @@ object UnityAggregator {
     private const val LOAD_TIMEOUT_MS = 30_000L
     private const val FIND_BY_ID_TIMEOUT_MS = 6_000L
 
-    private const val SEARCH_CONCURRENCY = 12
     private const val MAX_MATCH_PAGES = 11
     private const val MAX_LINKS = 600
     private const val MAX_SUBS = 80
@@ -350,7 +353,7 @@ object UnityAggregator {
                 }
             }
 
-            val sem = Semaphore(SEARCH_CONCURRENCY)
+            val sem = Semaphore(UnityPrefs.parallel)
             val jobs = providers.map { api ->
                 scope.launch {
                     sem.withPermit {

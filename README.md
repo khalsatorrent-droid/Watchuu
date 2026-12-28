@@ -7,7 +7,7 @@
 [![Build](https://github.com/khalsatorrent-droid/Watchuu/actions/workflows/build.yml/badge.svg)](https://github.com/khalsatorrent-droid/Watchuu/actions/workflows/build.yml)
 [![CloudStream](https://img.shields.io/badge/CloudStream-repository-blueviolet)](https://github.com/recloudstream/cloudstream)
 
-**62 extensions** · movies · TV · anime · short dramas · music · live TV
+**35 extensions** · movies · TV · anime · short dramas · music · live TV
 
 </div>
 
@@ -53,18 +53,19 @@ https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/main/repo.json
 
 | | Type | How many |
 |:-:|---|:-:|
-| 🎬 | Movies | 19 |
-| 📺 | TV series | 20 |
+| 🎬 | Movies | 20 |
+| 📺 | TV series | 21 |
 | 🎌 | Anime | 14 |
 | 🎞️ | Short and Asian dramas | 6 |
 | 🎵 | Music | 5 |
-| 📡 | Live TV | 2 |
-| 🔞 | Adult (18+) | 30 |
+| 📡 | Live TV | 3 |
 | 🧹 | Tools (Popup Blocker) | 1 |
 
-Some extensions do more than one job, so these add up to more than 62. Most are in English, and a few are in Hindi.
+Some extensions do more than one job, so these add up to more than 35. Most are in English, and a few are in Hindi.
 
-🔞 **Sharing your device with children?** Check an extension's type before you install it, and skip the ones marked NSFW. Nothing is installed unless you choose it.
+🔞 **Looking for the adult extensions?** They moved to their own repository, [WatchuuXXX](https://github.com/khalsatorrent-droid/watchuxxx). If you installed any from here, remove them and install them again from there, because updates only arrive there now.
+
+**Sharing your device with children?** Ramenflix is an anime extension, but its site also has some 18+ titles, so it is marked NSFW. Nothing is installed unless you choose it.
 
 ---
 

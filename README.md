@@ -63,7 +63,7 @@ https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/main/repo.json
 
 Some extensions do more than one job, so these add up to more than 35. Most are in English, and a few are in Hindi.
 
-🔞 **Looking for the adult extensions?** They moved to their own repository, [WatchuuXXX](https://github.com/khalsatorrent-droid/watchuxxx). If you installed any from here, remove them and install them again from there, because updates only arrive there now.
+🔞 **Looking for the adult extensions?** They moved to their own repository, [WatchuuXXX](https://github.com/khalsatorrent-droid/watchuuxxx). If you installed any from here, remove them and install them again from there, because updates only arrive there now.
 
 **Sharing your device with children?** Ramenflix is an anime extension, but its site also has some 18+ titles, so it is marked NSFW. Nothing is installed unless you choose it.
 

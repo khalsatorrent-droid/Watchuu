@@ -15,7 +15,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 /**
- * Vivarium (vivarium.su) - a Next.js TMDB front-end whose streams sit behind Cloudflare and a
+ * Vivarium (vivarium.st) - a Next.js TMDB front-end whose streams sit behind Cloudflare and a
  * request-signing scheme (x-ts / x-sig / x-cv headers, encrypted /api/sources response). That
  * signing + decryption is done entirely in the site's own JavaScript, so rather than reproduce it,
  * the player page is opened in a hidden WebView that runs the site as a real browser would, and the
@@ -23,13 +23,13 @@ import kotlinx.coroutines.coroutineScope
  *
  * Built from a captured network log:
  *  - catalog / search / details : TMDB directly (the site's /api/find is just TMDB multi-search)
- *  - title page                 : https://vivarium.su/s/{slug}-{tmdbId}
- *  - player                     : https://vivarium.su/s/{slug}-{tmdbId}?w=1[&s=S&e=E]
+ *  - title page                 : https://vivarium.st/s/{slug}-{tmdbId}
+ *  - player                     : https://vivarium.st/s/{slug}-{tmdbId}?w=1[&s=S&e=E]
  *  - streams                    : master.m3u8 on *.itsmeowenthankyouforyourservice.online
- *                                 (Referer https://vivarium.su/)
+ *                                 (Referer https://vivarium.st/)
  */
 class VivariumProvider : MainAPI() {
-    override var mainUrl = "https://vivarium.su"
+    override var mainUrl = "https://vivarium.st"
     override var name = "Vivarium"
     override val hasMainPage = true
     override val hasQuickSearch = false
@@ -136,7 +136,7 @@ class VivariumProvider : MainAPI() {
     // Payloads:  movie|123|Title   tv|123|Title   ep|123|S|E|Title   (Cloudstream may prefix mainUrl)
     private fun payloadParts(raw: String): List<String> {
         var s = raw.trim()
-        if (s.startsWith("$mainUrl/")) s = s.removePrefix("$mainUrl/")
+        s = s.replace(Regex("^https?://[^/|]+/"), "") // any address, so titles saved before the move still open
         return s.split("|")
     }
 
@@ -313,7 +313,7 @@ class VivariumProvider : MainAPI() {
 
     // -------------------------------------------------------------------- links
 
-    /** vivarium.su/s/{slug}-{tmdbId}  - the slug is cosmetic (Next.js routes on the id). */
+    /** vivarium.st/s/{slug}-{tmdbId}  - the slug is cosmetic (Next.js routes on the id). */
     private fun slug(title: String): String =
         title.lowercase()
             .replace(Regex("[^a-z0-9]+"), "-")
@@ -324,11 +324,6 @@ class VivariumProvider : MainAPI() {
     private fun playerUrl(tmdbId: String, title: String, s: Int?, e: Int?): String =
         if (s != null && e != null) "${site()}/s/${slug(title)}-$tmdbId?w=1&s=$s&e=$e"
         else "${site()}/m/${slug(title)}-$tmdbId?w=1"
-
-    /** the SSE the page opens for this title: /api/es?id=&type=&s=&e= */
-    private fun esPath(tmdbId: String, s: Int?, e: Int?): String =
-        if (s != null && e != null) "/api/es?id=$tmdbId&type=tv&s=$s&e=$e"
-        else "/api/es?id=$tmdbId&type=movie"
 
     override suspend fun loadLinks(
         data: String,
@@ -356,7 +351,7 @@ class VivariumProvider : MainAPI() {
 
         val url = playerUrl(tmdbId, title, s, e)
         val sniffed = try {
-            VivariumBrowser.sniffPlayer(url, esPath(tmdbId, s, e))
+            VivariumBrowser.sniffPlayer(url)
         } catch (ex: CancellationException) {
             throw ex
         } catch (ex: Exception) {
@@ -365,11 +360,16 @@ class VivariumProvider : MainAPI() {
         }
 
         val referer = "${site()}/"
-        val headers = mapOf("Referer" to referer, "Origin" to site(), "User-Agent" to VivariumBrowser.userAgent())
+        // The playlists are only served to the visitor that opened the page, so its cookies go along.
+        val headers = buildMap {
+            put("Referer", referer)
+            put("User-Agent", VivariumBrowser.userAgent())
+            VivariumBrowser.cookies()?.let { put("Cookie", it) }
+        }
 
         var subs = 0
         sniffed.subs.forEach { sub ->
-            subtitleCallback.invoke(newSubtitleFile(sub.lang, sub.url))
+            subtitleCallback.invoke(newSubtitleFile(sub.lang, sub.url) { this.headers = headers })
             subs++
         }
 

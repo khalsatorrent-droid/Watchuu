@@ -37,7 +37,7 @@ object VivariumSettings {
     private var prefs: SharedPreferences? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    const val DEFAULT_URL = "https://vivarium.su"
+    const val DEFAULT_URL = "https://vivarium.st"
 
     fun init(context: Context) {
         if (prefs == null) prefs = context.applicationContext.getSharedPreferences("vivarium_settings", Context.MODE_PRIVATE)
@@ -56,10 +56,6 @@ object VivariumSettings {
     var autoPrompt: Boolean
         get() = bool("auto_prompt", true)
         set(v) = put { putBoolean("auto_prompt", v) }
-
-    var stripWv: Boolean
-        get() = bool("strip_wv", true)
-        set(v) = put { putBoolean("strip_wv", v) }
 
     var lightweight: Boolean
         get() = bool("lightweight", false)
@@ -83,7 +79,9 @@ object VivariumSettings {
         set(v) = put { putString("timeout", v.toString()) }
 
     var siteUrl: String
-        get() = str("site_url", DEFAULT_URL).trim().trimEnd('/').ifBlank { DEFAULT_URL }
+        // vivarium.su, the old address, may still be saved from before the site moved
+        get() = str("site_url", DEFAULT_URL).trim().trimEnd('/')
+            .takeIf { it.isNotBlank() && !it.endsWith("vivarium.su") } ?: DEFAULT_URL
         set(v) = put { putString("site_url", v.trim().trimEnd('/')) }
 
     @Volatile
@@ -231,9 +229,8 @@ object VivariumSettings {
 
         root.addView(header("Options"))
         val cbPrompt = CheckBox(act).apply { text = "Open solver window automatically when needed"; isChecked = autoPrompt }
-        val cbWv = CheckBox(act).apply { text = "Hide WebView marker in user agent (\"; wv\")"; isChecked = stripWv }
         val cbLight = CheckBox(act).apply { text = "Lightweight hidden browser (no images)"; isChecked = lightweight }
-        root.addView(cbPrompt); root.addView(cbWv); root.addView(cbLight)
+        root.addView(cbPrompt); root.addView(cbLight)
 
         root.addView(header("Hidden browser timeout (seconds)"))
         val etTimeout = field("60", timeoutSec.toString()).apply { inputType = InputType.TYPE_CLASS_NUMBER }
@@ -261,8 +258,7 @@ object VivariumSettings {
             .setPositiveButton("Save") { _, _ ->
                 (group.findViewById<RadioButton>(group.checkedRadioButtonId)?.tag as? Mode)?.let { mode = it }
                 autoPrompt = cbPrompt.isChecked
-                val uaChanged = stripWv != cbWv.isChecked || customUa != etUa.text.toString().trim()
-                stripWv = cbWv.isChecked
+                val uaChanged = customUa != etUa.text.toString().trim()
                 lightweight = cbLight.isChecked
                 timeoutSec = etTimeout.text.toString().toIntOrNull() ?: 60
                 customUa = etUa.text.toString()

@@ -300,7 +300,7 @@ object WatchuuCf {
             addView(wv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             addView(cursor, LayoutParams(size, size))
             addView(TextView(ctx).apply {
-                text = "Arrows move the pointer · OK clicks · the box is also ticked for you"
+                text = "Arrows move the pointer · OK clicks"
                 setTextColor(Color.WHITE)
                 setBackgroundColor(Color.argb(170, 0, 0, 0))
                 textSize = 12f

@@ -33,7 +33,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
- * vivarium.su sits behind Cloudflare ("Checking your browser..." / Turnstile) and signs its own
+ * vivarium.st opens with an automatic browser check (Anubis, sometimes Cloudflare) and signs its own
  * API requests in JavaScript. The extension never signs anything itself: it loads the real site in
  * a WebView so the site's own JS passes Cloudflare, signs the calls and decrypts the stream list,
  * then captures the HLS manifest the player loads.
@@ -47,6 +47,10 @@ import org.json.JSONObject
  */
 object VivariumBrowser {
     private const val IDLE_CLOSE_MS = 3 * 60_000L
+    private const val CHALLENGE_WAIT_MS = 12_000L
+    private const val CHALLENGE_JS =
+        "(function(){try{return /just a moment|attention required|security verification|un instant|einen moment/i.test(document.title)||" +
+            "!!document.querySelector('#challenge-form,#cf-challenge-running,#challenge-stage')}catch(e){return false}})()"
     private const val FALLBACK_UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
@@ -76,17 +80,15 @@ object VivariumBrowser {
 
     fun userAgent(): String {
         val custom = VivariumSettings.customUa
-        var ua = custom.ifBlank {
+        // The device's own WebView user agent, unchanged: a disguised one contradicts the client
+        // hints the WebView sends, and Cloudflare then repeats the check forever.
+        return custom.ifBlank {
             defaultUa ?: (try {
                 appContext?.let { WebSettings.getDefaultUserAgent(it) }
             } catch (_: Throwable) {
                 null
             } ?: FALLBACK_UA).also { defaultUa = it }
         }
-        if (custom.isBlank() && VivariumSettings.stripWv) {
-            ua = ua.replace("; wv)", ")").replace(" Version/4.0", "")
-        }
-        return ua
     }
 
     private fun applyManualCookie() {
@@ -130,14 +132,15 @@ object VivariumBrowser {
             mediaPlaybackRequiresUserGesture = true
             loadsImagesAutomatically = !light
             blockNetworkImage = light
-            userAgentString = userAgent()
+            // only touched for a pasted cookie, which is bound to the browser it came from
+            VivariumSettings.customUa.takeIf { it.isNotBlank() }?.let { userAgentString = it }
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
     }
 
-    private fun loadSite(wv: WebView) = wv.loadUrl(home(), mapOf("X-Requested-With" to ""))
+    private fun loadSite(wv: WebView, url: String = home()) = wv.loadUrl(url)
 
     private suspend fun eval(wv: WebView?, js: String): String? = withContext(Dispatchers.Main) {
         if (wv == null) return@withContext null
@@ -152,7 +155,7 @@ object VivariumBrowser {
 
     private const val READY_JS =
         "(function(){try{return !/just a moment|attention required|security verification|checking your browser|un instant|einen moment/i.test(document.title)&&" +
-            "document.readyState!=='loading'&&!document.querySelector('#challenge-form,#cf-challenge-running,#challenge-stage')}catch(e){return false}})()"
+            "document.readyState!=='loading'&&!document.querySelector('#challenge-form,#cf-challenge-running,#challenge-stage,#anubis_challenge,#anubis_version')}catch(e){return false}})()"
 
     private suspend fun pageReady(wv: WebView?): Boolean = eval(wv, READY_JS) == "true"
 
@@ -173,7 +176,6 @@ object VivariumBrowser {
         val wv = webView ?: return
         webView = null
         try {
-            com.watchuu.common.WatchuuCf.release(wv)
             wv.stopLoading()
             wv.loadUrl("about:blank")
             wv.destroy()
@@ -190,6 +192,7 @@ object VivariumBrowser {
             scheduleIdleClose()
         }
         val end = System.currentTimeMillis() + timeoutMs
+        var challengedAt = 0L
         while (System.currentTimeMillis() < end) {
             if (pageReady(webView)) {
                 try {
@@ -198,7 +201,13 @@ object VivariumBrowser {
                 }
                 return@withLock true
             }
-            com.watchuu.common.WatchuuCf.nudge(webView)
+            // A check that is still there after a while wants a person: let the solver window open.
+            if (VivariumSettings.mode != VivariumSettings.Mode.HIDDEN) {
+                val now = System.currentTimeMillis()
+                if (eval(webView, CHALLENGE_JS) != "true") challengedAt = 0L
+                else if (challengedAt == 0L) challengedAt = now
+                else if (now - challengedAt > CHALLENGE_WAIT_MS) break
+            }
             delay(700L)
         }
         withContext(Dispatchers.Main) { destroyHidden() }
@@ -267,7 +276,12 @@ object VivariumBrowser {
      * request itself is still made, and signed, by the site). hls manifests seen on the network
      * are kept as a fallback.
      */
-    private class HarvestBridge(val es: StringBuilder, val media: MutableList<String>) {
+    private class HarvestBridge(val es: StringBuilder, val extraSubs: StringBuilder, val media: MutableList<String>) {
+        @JavascriptInterface
+        fun onSubs(json: String) {
+            synchronized(extraSubs) { extraSubs.setLength(0); extraSubs.append(json) }
+        }
+
         @JavascriptInterface
         fun onEs(chunk: String) {
             synchronized(es) { es.append(chunk) }
@@ -279,25 +293,15 @@ object VivariumBrowser {
         }
     }
 
-    // installed at document start so the site's own /api/es request is teed as it streams in,
-    // whether the site uses fetch() or XMLHttpRequest for the event stream.
-    private const val ES_HOOK = "(function(){if(window.__vvHook)return;window.__vvHook=1;try{var of=window.fetch;" +
-        "window.fetch=function(i,o){var u=(typeof i==='string')?i:(i&&i.url)||'';var p=of.apply(this,arguments);" +
-        "try{if(/\\/api\\/es\\b/.test(String(u))){p.then(function(r){try{var rc=r.clone();var rd=rc.body.getReader();" +
-        "var dec=new TextDecoder();(function go(){rd.read().then(function(x){try{if(x.value)vvSniff.onEs(dec.decode(x.value,{stream:true}));}catch(e){}if(!x.done)go();}).catch(function(){});})();}catch(e){}}).catch(function(){});}}catch(e){}" +
-        "return p};}catch(e){}" +
-        "try{var oo=XMLHttpRequest.prototype.open,os=XMLHttpRequest.prototype.send;" +
-        "XMLHttpRequest.prototype.open=function(m,u){this.__vvu=String(u||'');return oo.apply(this,arguments)};" +
-        "XMLHttpRequest.prototype.send=function(){try{if(/\\/api\\/es\\b/.test(this.__vvu||'')){var x=this,last=0;" +
-        "x.addEventListener('progress',function(){try{var t=x.responseText;if(t&&t.length>last){vvSniff.onEs(t.slice(last));last=t.length;}}catch(e){}});" +
-        "x.addEventListener('loadend',function(){try{var t=x.responseText;if(t&&t.length>last){vvSniff.onEs(t.slice(last));last=t.length;}}catch(e){}});}}catch(e){}return os.apply(this,arguments)};}catch(e){}})()"
-
-    /** Active fallback: ask the page to fetch the SSE itself (its fetch wrapper signs it) and tee it. */
-    private fun esFetchJs(esPath: String): String =
-        "(function(){try{fetch(" + JSONObject.quote(esPath) + ",{credentials:'include',headers:{'accept':'text/event-stream'}})" +
-            ".then(function(r){try{var rd=r.body.getReader();var dec=new TextDecoder();" +
-            "(function go(){rd.read().then(function(x){try{if(x.value)vvSniff.onEs(dec.decode(x.value,{stream:true}));}catch(e){}if(!x.done)go();}).catch(function(){});})();}catch(e){}}).catch(function(){});}catch(e){}})()"
-
+    // Installed at document start. The site encrypts /api/es and decodes it in its own script, then
+    // hands each provider's list to JSON.parse - that decoded text is what gets passed back here.
+    // The extra subtitle list (/api/os?type=...) is plain JSON and is copied from fetch().
+    private const val ES_HOOK = "(function(){if(window.__vvHook)return;window.__vvHook=1;try{var jp=JSON.parse;" +
+        "JSON.parse=function(s){try{if(typeof s==='string'&&s.charAt(0)==='{'&&s.indexOf('\"streams\"')>0&&s.indexOf('\"url\"')>0)" +
+        "vvSniff.onEs('data: '+s+'\\n');}catch(e){}return jp.apply(this,arguments)};}catch(e){}" +
+        "try{var of=window.fetch;window.fetch=function(i,o){var u=(typeof i==='string')?i:(i&&(i.url||i.href))||'';" +
+        "var p=of.apply(this,arguments);try{if(/\\/api\\/os\\?(?:.*&)?type=/.test(String(u)))p.then(function(r){return r.clone().text()})" +
+        ".then(function(t){vvSniff.onSubs(t)}).catch(function(){});}catch(e){}return p};}catch(e){}})()"
     private const val POKE =
         "(function(){try{var v=document.querySelector('video');if(v){try{v.muted=true;v.play()}catch(e){}}" +
             "var b=document.querySelector('button[aria-label*=\"play\" i],[data-play],.play-button,.vjs-big-play-button');if(b)b.click();}catch(e){}})()"
@@ -322,10 +326,18 @@ object VivariumBrowser {
     }
 
     private fun qualityOf(s: String): Int? =
-        Regex("""(?i)(2160|1440|1080|720|540|480|360)""").find(s)?.groupValues?.get(1)?.toIntOrNull()
+        if (s.trim().equals("4k", true)) 2160 else Regex("""(?i)(2160|1440|1080|720|540|480|360)""").find(s)?.groupValues?.get(1)?.toIntOrNull()
 
     /** Parse the accumulated SSE text into streams + subtitles. */
-    private fun parseEs(text: String): Sniffed {
+    /** The site now gives addresses relative to itself ("/api/c?t=..."). */
+    private fun absolute(u: String): String? = when {
+        u.startsWith("http") -> u
+        u.startsWith("//") -> "https:$u"
+        u.startsWith("/") -> site() + u
+        else -> null
+    }
+
+    private fun parseEs(text: String, extraSubs: String): Sniffed {
         val streams = LinkedHashMap<String, Stream>()
         val subs = LinkedHashMap<String, Sub>()
         // each "data: {...}" line is a JSON object; the ones with "streams" carry the players
@@ -335,14 +347,14 @@ object VivariumBrowser {
             val arr = obj.optJSONArray("streams") ?: return@forEach
             for (i in 0 until arr.length()) {
                 val st = arr.optJSONObject(i) ?: continue
-                val url = st.optString("url").takeIf { it.startsWith("http") } ?: continue
+                val url = absolute(st.optString("url")) ?: continue
                 val prov = st.optString("provider", provider).ifBlank { provider }
                 val q = st.optString("quality").takeIf { it.isNotBlank() }?.let { qualityOf(it) }
                 streams.putIfAbsent(url, Stream(url, q, prov))
                 st.optJSONArray("subs")?.let { subsArr ->
                     for (j in 0 until subsArr.length()) {
                         val sub = subsArr.optJSONObject(j) ?: continue
-                        val su = sub.optString("url").takeIf { it.startsWith("http") } ?: continue
+                        val su = absolute(sub.optString("url")) ?: continue
                         val lang = sub.optString("label").ifBlank { sub.optString("lang") }.ifBlank { "Subtitle" }
                             .trim().trimEnd('(').trim()
                         subs.putIfAbsent(su, Sub(su, lang))
@@ -350,18 +362,30 @@ object VivariumBrowser {
                 }
             }
         }
-        return Sniffed(streams.values.toList(), subs.values.toList())
+        // the site's own list is labelled properly, so it goes first
+        val listed = ArrayList<Sub>()
+        try {
+            val arr = JSONObject(extraSubs).optJSONArray("subtitles")
+            for (i in 0 until (arr?.length() ?: 0)) {
+                val o = arr?.optJSONObject(i) ?: continue
+                val u = absolute(o.optString("url")) ?: continue
+                listed += Sub(u, o.optString("label").ifBlank { o.optString("lang") }.ifBlank { "Subtitle" })
+            }
+        } catch (_: Throwable) {
+        }
+        return Sniffed(streams.values.toList(), (listed + subs.values).distinctBy { it.url })
     }
 
     /** Opens the player page (after passing Cloudflare) and harvests the /api/es stream list. */
     @SuppressLint("SetJavaScriptEnabled")
-    suspend fun sniffPlayer(playerUrl: String, esPath: String, timeoutMs: Long = VivariumSettings.timeoutSec * 1000L): Sniffed {
+    suspend fun sniffPlayer(playerUrl: String, timeoutMs: Long = VivariumSettings.timeoutSec * 1000L): Sniffed {
         val ctx = appContext ?: return Sniffed(emptyList(), emptyList())
         val trace = StringBuilder()
         prepare(trace)
         lastMethod = if (hasClearance()) "browser + cookie" else "browser"
 
         val es = StringBuilder()
+        val extraSubs = StringBuilder()
         val media = java.util.Collections.synchronizedList(ArrayList<String>())
         var wv: WebView? = null
         withContext(Dispatchers.Main) {
@@ -371,7 +395,7 @@ object VivariumBrowser {
             w.settings.mediaPlaybackRequiresUserGesture = false
             val dm = ctx.resources.displayMetrics
             w.layout(0, 0, dm.widthPixels.coerceAtLeast(360), dm.heightPixels.coerceAtLeast(640))
-            w.addJavascriptInterface(HarvestBridge(es, media), "vvSniff")
+            w.addJavascriptInterface(HarvestBridge(es, extraSubs, media), "vvSniff")
             w.webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     view?.evaluateJavascript(ES_HOOK, null)
@@ -389,7 +413,7 @@ object VivariumBrowser {
                     if (newProgress in 3..95) view?.evaluateJavascript(ES_HOOK, null)
                 }
             }
-            w.loadUrl(playerUrl, mapOf("X-Requested-With" to ""))
+            w.loadUrl(playerUrl)
             wv = w
         }
         try {
@@ -397,18 +421,12 @@ object VivariumBrowser {
             val end = start + timeoutMs
             var sawAt = 0L
             var lastLen = 0
-            var fallbackFired = false
             while (System.currentTimeMillis() < end) {
                 delay(700L)
                 eval(wv, ES_HOOK)
                 eval(wv, POKE)
                 val len = synchronized(es) { es.length }
                 val hasSource = len > 0 && synchronized(es) { es.indexOf("\"streams\"") >= 0 }
-                // if the page's own es call wasn't teed within ~6s, ask the page to fetch it itself
-                if (!hasSource && !fallbackFired && System.currentTimeMillis() - start > 6_000L) {
-                    fallbackFired = true
-                    eval(wv, esFetchJs(esPath))
-                }
                 if (hasSource) {
                     if (sawAt == 0L) sawAt = System.currentTimeMillis()
                     // stop once the stream list stops growing for ~2.5s (providers all delivered)
@@ -424,7 +442,7 @@ object VivariumBrowser {
                 }
             }
         }
-        val parsed = parseEs(synchronized(es) { es.toString() })
+        val parsed = parseEs(synchronized(es) { es.toString() }, synchronized(extraSubs) { extraSubs.toString() })
         // fall back to any manifest caught on the wire if the SSE gave nothing
         val streams = if (parsed.streams.isNotEmpty()) parsed.streams
         else media.map { Stream(it, qualityOf(it), "Vivarium") }
@@ -451,7 +469,7 @@ object VivariumBrowser {
     @Volatile private var solving: CompletableDeferred<Boolean>? = null
     @Volatile private var lastSolvedAt = 0L
 
-    suspend fun solveInteractive(activity: Activity?): Boolean {
+    suspend fun solveInteractive(activity: Activity?, url: String = home()): Boolean {
         solving?.let { return it.await() }
         val result = solveLock.withLock {
             solving?.let { return@withLock it.await() }
@@ -459,7 +477,7 @@ object VivariumBrowser {
             val act = activity ?: VivariumSettings.currentActivity() ?: return@withLock false
             val d = CompletableDeferred<Boolean>()
             solving = d
-            withContext(Dispatchers.Main) { openSolver(act, d) }
+            withContext(Dispatchers.Main) { openSolver(act, d, url) }
             val ok = withTimeoutOrNull(5 * 60_000L) { d.await() } ?: false
             solving = null
             ok
@@ -474,7 +492,7 @@ object VivariumBrowser {
     }
 
     @SuppressLint("SetTextI18n")
-    private fun openSolver(act: Activity, done: CompletableDeferred<Boolean>) {
+    private fun openSolver(act: Activity, done: CompletableDeferred<Boolean>, url: String) {
         if (act.isFinishing) {
             done.complete(false); return
         }
@@ -558,9 +576,8 @@ object VivariumBrowser {
         }
         try {
             dialog.show()
-            com.watchuu.common.WatchuuCf.autoTap(wv) { finished }
             dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            loadSite(wv)
+            loadSite(wv, url)
             main.postDelayed(poll, 2000L)
         } catch (_: Throwable) {
             finish(false)

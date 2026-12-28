@@ -214,7 +214,8 @@ class M4uHDProvider : MainAPI() {
         val stream = app.get(
             embed,
             referer = "$mainUrl/",
-            interceptor = WebViewResolver(STREAM, timeout = 30_000L),
+            // With useOkhttp the player's POST would be repeated without its body and fail.
+            interceptor = WebViewResolver(STREAM, useOkhttp = false, timeout = 30_000L),
         ).url
         if (!STREAM.containsMatchIn(stream)) return false
         val uri = URI(embed)

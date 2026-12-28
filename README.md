@@ -7,7 +7,7 @@
 [![Build](https://github.com/khalsatorrent-droid/Watchuu/actions/workflows/build.yml/badge.svg)](https://github.com/khalsatorrent-droid/Watchuu/actions/workflows/build.yml)
 [![CloudStream](https://img.shields.io/badge/CloudStream-repository-blueviolet)](https://github.com/recloudstream/cloudstream)
 
-**39 extensions** · movies · TV · anime · short dramas · music · live TV
+**41 extensions** · movies · TV · anime · short dramas · music · live TV
 
 </div>
 
@@ -53,8 +53,8 @@ https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/main/repo.json
 
 | | Type | How many |
 |:-:|---|:-:|
-| 🎬 | Movies | 24 |
-| 📺 | TV series | 25 |
+| 🎬 | Movies | 26 |
+| 📺 | TV series | 27 |
 | 🎌 | Anime | 14 |
 | 🎞️ | Short and Asian dramas | 7 |
 | 🎵 | Music | 5 |

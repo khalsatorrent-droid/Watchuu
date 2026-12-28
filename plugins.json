@@ -1175,14 +1175,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/UnityStream.cs3",
         "status": 1,
-        "version": 3,
+        "version": 4,
         "name": "UnityStream",
         "internalName": "UnityStream",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Unity Stream - browse TMDB movies and series, then watch through every other installed extension at once: it searches each extension, matches the title and episode, and brings all found streams together, best quality first",
-        "fileSize": 150436,
+        "fileSize": 160938,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -1191,7 +1191,7 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=themoviedb.org&sz=%size%",
         "apiVersion": 1,
-        "fileHash": "sha256-e4d5a4b3dd5f8a4d7bb2b8b3655faef37d525a3febbb157e1bfdf2b6c77c4c6e"
+        "fileHash": "sha256-605c37d68934f37d74006a72fcfc777f9c76c577124ca62df9dcda88361b9376"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Vedu.cs3",

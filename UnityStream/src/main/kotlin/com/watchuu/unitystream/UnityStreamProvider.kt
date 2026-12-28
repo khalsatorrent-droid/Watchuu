@@ -62,6 +62,9 @@ class UnityStreamProvider : MainAPI() {
     override val vpnStatus = VPNStatus.None
     override val providerType = ProviderType.DirectProvider
 
+    // every installed extension is searched, which takes longer than the app's default limit
+    override val loadLinksTimeoutMs: Long? = UnityAggregator.APP_TIMEOUT_MS
+
     private companion object {
         val ALT_REGIONS = listOf("IN", "GB", "US", "AU", "CA", "IE", "NZ")
     }

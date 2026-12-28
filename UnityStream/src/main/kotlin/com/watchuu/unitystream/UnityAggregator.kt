@@ -26,8 +26,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -181,30 +181,28 @@ data class PlayData(
  * extension (remembered page, learned id links, scored search results, id search, other titles /
  * localized titles, loose fallback) with ID confirmation, then that extension's own loadLinks.
  * Extensions run side by side; links are emitted as each one answers, deduplicated by address +
- * headers, filtered so a file named after another episode is not offered, and the wait ends early
- * once enough extensions have answered.
+ * headers, and filtered so a file named after another episode is not offered. Every extension gets its
+ * turn: links reach the app as they are found, and the app's own skip button ends the wait sooner.
  */
 object UnityAggregator {
     private const val TAG = "UnityStream"
 
-    // overall waiting rules (ms)
-    private const val SOFT_DEADLINE_MS = 8_000L
-    private const val FIRST_FOUND_GRACE_MS = 4_000L
-    private const val TWO_PROVIDERS_AT_MS = 15_000L
-    private const val ANY_AT_MS = 22_000L
-    private const val ANSWER_HARD_MS = 24_000L
-    private const val HARD_DEADLINE_MS = 30_000L
+    /** Safety limit for the whole search; it normally ends when the last extension has answered. */
+    private const val HARD_DEADLINE_MS = 210_000L
+
+    /** What the app is asked to allow for loadLinks: longer than our own limit, so ours ends first. */
+    const val APP_TIMEOUT_MS = 240_000L
 
     // per-extension limits (ms)
-    private const val PROVIDER_TIMEOUT_MS = 50_000L
-    private const val LOW_GRADE_TIMEOUT_MS = 16_000L
-    private const val SEARCH_TIMEOUT_MS = 16_000L
-    private const val LOAD_TIMEOUT_MS = 22_000L
+    private const val PROVIDER_TIMEOUT_MS = 90_000L
+    private const val LOW_GRADE_TIMEOUT_MS = 45_000L
+    private const val SEARCH_TIMEOUT_MS = 25_000L
+    private const val LOAD_TIMEOUT_MS = 30_000L
     private const val FIND_BY_ID_TIMEOUT_MS = 6_000L
 
-    private const val SEARCH_CONCURRENCY = 8
+    private const val SEARCH_CONCURRENCY = 12
     private const val MAX_MATCH_PAGES = 11
-    private const val MAX_LINKS = 250
+    private const val MAX_LINKS = 600
     private const val MAX_SUBS = 80
 
     // ------------------------------------------------------------------ provider filtering
@@ -361,19 +359,23 @@ object UnityAggregator {
                         val timeout = if (isLowGrade(api)) LOW_GRADE_TIMEOUT_MS else PROVIDER_TIMEOUT_MS
                         try {
                             withTimeoutOrNull(timeout) {
-                                val n = runProvider(
+                                runProvider(
                                     api = api,
                                     data = data,
                                     isCasting = isCasting,
                                     isClosed = { closed.get() },
-                                    onLink = { link -> if (!closed.get()) emitLink(link) },
+                                    onLink = { link ->
+                                        if (!closed.get()) {
+                                            if (got.getAndIncrement() == 0) providersWithLinks.incrementAndGet()
+                                            emitLink(link)
+                                        }
+                                    },
                                     onSub = { sub -> if (!closed.get()) emitSub(sub) },
                                 )
-                                got.set(n)
                             }
                             finished = true
                         } catch (e: CancellationException) {
-                            // cancelled because the wait ended (early answer or user skipped): not the extension's fault
+                            // cancelled because the wait ended (time limit or user skipped): not the extension's fault
                             throw e
                         } catch (e: Throwable) {
                             Log.d(TAG, "[${api.name}] failed: ${e.message}")
@@ -393,29 +395,15 @@ object UnityAggregator {
                                     }
                                 }
                             }
-                            if (got.get() > 0) providersWithLinks.incrementAndGet()
                         }
                     }
                 }
             }
 
-            // Wait for every extension, or answer early once there is enough to play:
-            // after the soft deadline (and 4 s since the first link): 4 extensions with links,
-            // or 2 at 15 s, or any at 22 s; with links never later than 24 s, with nothing found 30 s.
-            var firstFoundAt = 0L
-            withTimeoutOrNull(HARD_DEADLINE_MS) {
-                while (jobs.any { it.isActive }) {
-                    val now = System.currentTimeMillis()
-                    val elapsed = now - started
-                    if (firstFoundAt == 0L && linksCount.get() > 0) firstFoundAt = now
-                    if (firstFoundAt != 0L && elapsed >= SOFT_DEADLINE_MS && now - firstFoundAt >= FIRST_FOUND_GRACE_MS) {
-                        val withLinks = providersWithLinks.get()
-                        if (withLinks >= 4 || (elapsed >= TWO_PROVIDERS_AT_MS && withLinks >= 2) || elapsed >= ANY_AT_MS) break
-                    }
-                    if (firstFoundAt != 0L && elapsed >= ANSWER_HARD_MS) break
-                    delay(150)
-                }
-            }
+            // Wait for every extension. When the user skips, the app cancels this call and the finally
+            // below stops the ones still busy.
+            val all = withTimeoutOrNull(HARD_DEADLINE_MS) { jobs.joinAll() } != null
+            if (!all) Log.d(TAG, "time limit reached, ${jobs.count { it.isActive }} extension(s) still busy")
             val took = System.currentTimeMillis() - started
             Log.d(TAG, "${linksCount.get()} link(s), ${subsCount.get()} subtitle(s) from ${providersWithLinks.get()}/${providers.size} extension(s) in ${took}ms")
             return linksCount.get() > 0

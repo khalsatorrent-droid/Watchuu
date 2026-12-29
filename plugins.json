@@ -22,27 +22,6 @@
         "fileHash": "sha256-2d56427c475bb39a145616904644ef0c97ad39c6281ca188722f4ede8b371683"
     },
     {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Arcod.cs3",
-        "status": 1,
-        "version": 6,
-        "name": "Arcod",
-        "internalName": "Arcod",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Arcod - lossless music from player.arcod.xyz. Search songs and albums and play them in FLAC. Signing in from settings is optional - the catalogue plays without it.",
-        "fileSize": 77007,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Music",
-            "Others"
-        ],
-        "iconUrl": "https://player.arcod.xyz/favicon.ico",
-        "apiVersion": 1,
-        "fileHash": "sha256-470bc6e6edcf89ecd71ecb81ea089b13deb5a5810318238c0dc2a261d17c4f80"
-    },
-    {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Atlantic.cs3",
         "status": 1,
         "version": 10,

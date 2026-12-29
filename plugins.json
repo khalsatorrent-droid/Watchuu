@@ -313,27 +313,6 @@
         "fileHash": "sha256-d911d3986f1b10e93c251df970f252b180c4b03cc9b97a416d508051a6bb30f8"
     },
     {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Ssrmovies.cs3",
-        "status": 1,
-        "version": 8,
-        "name": "Ssrmovies",
-        "internalName": "Ssrmovies",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Bollywood, Hollywood and dubbed movies and series from SSR Movies - 480p to 4K via gdflix, hubcloud, streamtape and more",
-        "fileSize": 100107,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "hi",
-        "tvTypes": [
-            "Movie",
-            "TvSeries"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=ssrmovies.page&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-56b02ad4489faafc134b4caedf558af85a4e1b914d46343587947febf0c8984f"
-    },
-    {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/StoryReel.cs3",
         "status": 1,
         "version": 29,

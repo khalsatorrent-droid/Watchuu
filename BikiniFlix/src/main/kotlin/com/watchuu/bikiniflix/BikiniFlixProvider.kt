@@ -314,14 +314,14 @@ class BikiniFlixProvider : MainAPI() {
                     val e = eps.optJSONObject(i) ?: continue
                     val no = e.optInt("number", i + 1)
                     val data = "tv|$id|$sn|$no"
-                    val ep = newEpisode(data) {
+                    val ep = newEpisode(data, {
                         this.name = e.optString("name").trim().ifBlank { "Episode $no" }
                         this.season = sn
                         this.episode = no
                         this.posterUrl = imageUrl(e.optString("still").ifBlank { null }) ?: poster
                         this.description = e.optString("overview").ifBlank { null }
                         this.runTime = (e.optInt("runtime", 0) * 60).takeIf { it > 0 }
-                    }
+                    }, fix = false)
                     ep.addDate(e.optString("airDate").ifBlank { null })
                     episodes.add(ep)
                 }
@@ -409,7 +409,8 @@ class BikiniFlixProvider : MainAPI() {
         callback: (ExtractorLink) -> Unit,
     ): Boolean {
         val parts = data.split("|")
-        val type = parts.getOrNull(0) ?: return false
+        // Cloudstream may put mainUrl in front of episode data (titles saved by older versions).
+        val type = parts[0].substringAfterLast('/')
         val id = parts.getOrNull(1)?.toIntOrNull() ?: return false
         val season = parts.getOrNull(2)
         val episode = parts.getOrNull(3)
@@ -434,29 +435,30 @@ class BikiniFlixProvider : MainAPI() {
         }
         if (found.isEmpty()) throw ErrorLoadingException("BikiniFlix: no playable source for this title")
 
-        // Prefer a stream that does not need the PNG-XOR decoder when one is available.
-        val (source, media) = found.firstOrNull { it.second.optString("encoded") != "png-xor-a5" } ?: found.first()
-        val encoded = media.optString("encoded")
-        val asset = MEDIA + media.optString("url")
-        dbg("using $source (encoded=$encoded) $asset")
+        // Every source is offered, so there is another one to pick when the first does not play.
+        // A stream that does not need the PNG-XOR decoder goes first.
+        val captionsSeen = HashSet<String>()
+        for ((source, media) in found.sortedBy { it.second.optString("encoded") == "png-xor-a5" }) {
+            val encoded = media.optString("encoded")
+            val asset = media.optString("url").let { if (it.startsWith("http")) it else MEDIA + it }
+            dbg("using $source (encoded=$encoded) $asset")
 
-        val captions = media.optJSONArray("captions")
-        if (captions != null) {
-            for (i in 0 until captions.length()) {
-                val c = captions.optJSONObject(i) ?: continue
+            val captions = media.optJSONArray("captions")
+            for (i in 0 until (captions?.length() ?: 0)) {
+                val c = captions?.optJSONObject(i) ?: continue
                 val raw = c.optString("url")
-                if (raw.isBlank()) continue
+                if (raw.isBlank() || !captionsSeen.add(raw)) continue
                 val label = c.optString("label").ifBlank { c.optString("language") }.ifBlank { "Unknown" }
                 subtitleCallback.invoke(newSubtitleFile(label, if (raw.startsWith("http")) raw else MEDIA + raw))
             }
-        }
 
-        if (encoded == "png-xor-a5") {
-            val local = BikiniFlixProxy.playlist(asset)
-            dbg("png-xor stream -> $local")
-            emitLink(local, "$name · Bikini 4 Multi", callback)
-        } else {
-            emitLink(asset, name, callback)
+            if (encoded == "png-xor-a5") {
+                val local = BikiniFlixProxy.playlist(asset)
+                dbg("png-xor stream -> $local")
+                emitLink(local, "$name · Bikini 4 Multi", callback)
+            } else {
+                emitLink(asset, "$name · Bikini ${source.last()}", callback)
+            }
         }
         return true
     }

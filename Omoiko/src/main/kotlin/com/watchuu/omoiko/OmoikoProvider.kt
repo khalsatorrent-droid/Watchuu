@@ -159,7 +159,7 @@ class OmoikoProvider : MainAPI() {
 
     override suspend fun loadLinks(
         data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit,
-    ): Boolean = com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { links(data, subtitleCallback, it) }
+    ): Boolean = com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback, 1080, ahead = !isCasting) { links(data, subtitleCallback, it) }
 
     private suspend fun links(data: String, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
         val parts = data.split('|')

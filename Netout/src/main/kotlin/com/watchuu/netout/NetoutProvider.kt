@@ -281,7 +281,7 @@ class NetoutProvider : MainAPI() {
         callback: (ExtractorLink) -> Unit
     ): Boolean {
         val p = data.split('|')
-        val type = p.getOrNull(0).orEmpty()
+        val type = p.getOrNull(0).orEmpty().substringAfterLast('/') // Cloudstream puts mainUrl in front of episode data
         val id = p.getOrNull(1).orEmpty()
         val season = p.getOrNull(2)?.toIntOrNull() ?: 0
         val episode = p.getOrNull(3)?.toIntOrNull() ?: 0

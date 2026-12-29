@@ -167,14 +167,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MovieNerds.cs3",
         "status": 1,
-        "version": 11,
+        "version": 12,
         "name": "MovieNerds",
         "internalName": "MovieNerds",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Movies and TV shows from movienerds.site - TMDB catalogue with HLS streams and subtitles",
-        "fileSize": 73310,
+        "fileSize": 77267,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -184,7 +184,7 @@
         ],
         "iconUrl": "https://movienerds.site/favicon.ico",
         "apiVersion": 1,
-        "fileHash": "sha256-e6221c3fd46a5f5438ac0504fbf8020a47a33acd6ce0b74e3503642f90bc374e"
+        "fileHash": "sha256-6acdda5c42452456d1880a21cb5f6280630a1387bd28a4c7151ba3be517ccd0c"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MusicBox.cs3",

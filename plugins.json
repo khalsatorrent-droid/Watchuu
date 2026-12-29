@@ -740,28 +740,6 @@
         "fileHash": "sha256-56de49bb4eb937e539eac5ff38a6b2694f61e44c857a82fc7f37e469c5090e05"
     },
     {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/SubSL.cs3",
-        "status": 1,
-        "version": 1,
-        "name": "SubSL",
-        "internalName": "SubSL",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies and TV shows from subSL (subsl.top) - direct 720p/1080p streams with Sinhala subtitles",
-        "fileSize": 63375,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "AsianDrama"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=subsl.top&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-e5d4a9cf2d88974b727d7277f6fa202ead7ccac02f15b7625172ffb62e0f4717"
-    },
-    {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Arc018.cs3",
         "status": 1,
         "version": 1,
@@ -850,14 +828,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/PressPlayZ.cs3",
         "status": 1,
-        "version": 2,
+        "version": 3,
         "name": "PressPlayZ",
         "internalName": "PressPlayZ",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Movies and TV shows from PressPlayZ (pressplayz.top) - TMDB catalogue played through the VidNext server, with VidFast as backup",
-        "fileSize": 66128,
+        "fileSize": 66277,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -866,6 +844,6 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=pressplayz.top&sz=128",
         "apiVersion": 1,
-        "fileHash": "sha256-dd406aa237d1d1bcf27f78e51d9ca9da0d195084d3c1083f31495753f2cae39d"
+        "fileHash": "sha256-470e4887be54e080b9d768a6ae03c0988c9f846f4520a419e7921295d238e54a"
     }
 ]

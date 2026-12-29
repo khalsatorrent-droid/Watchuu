@@ -186,7 +186,7 @@ class AtlanticProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean =
-        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { __cb ->
+        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback, 1080) { __cb ->
             loadLinksRaw(data, isCasting, subtitleCallback, __cb)
         }
 
@@ -239,7 +239,7 @@ class AtlanticProvider : MainAPI() {
                         val raw = AtlanticNative.resolve(id, request)
                         Log.d(TAG, "source $id: ${raw?.take(120) ?: "nothing"}${if (id == "aphrodite" && raw == null) " (${AtlanticAphrodite.lastError})" else ""}")
                         val json = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
-                        if (json != null) emitSource(label, AtlanticNative.defaultType(id), json, subtitleCallback, callback, seen, emitted)
+                        if (json != null) emitSource(label, AtlanticNative.defaultType(id), json, subtitleCallback, callback, seen, emitted, isCasting)
                     }
                 }
             }.awaitAll()
@@ -258,6 +258,7 @@ class AtlanticProvider : MainAPI() {
         callback: (ExtractorLink) -> Unit,
         seen: MutableSet<String>,
         emitted: AtomicInteger,
+        isCasting: Boolean,
     ) {
         val streamType = json.optString("streamType", defaultType)
         val topHeaders = json.optJSONObject("headers")
@@ -270,11 +271,24 @@ class AtlanticProvider : MainAPI() {
             // a source that names its own referer knows what its CDN wants
             val ref = h.entries.firstOrNull { it.key.equals("referer", true) }?.value ?: "$mainUrl/"
             val hls = type.equals("hls", true) || url.contains(".m3u8", true)
+            // every quality is a choice of its own; 4K never starts by itself, few connections keep up with it.
+            // A device being cast to cannot reach the loader on this one, so it gets the address itself.
+            val sizes = if (hls && quality == Qualities.Unknown.value && !isCasting) ladder(url, h + ("Referer" to ref)) else emptyList()
+            for (q in sizes) {
+                val large = q.height > Qualities.P1080.value
+                callback.invoke(
+                    newExtractorLink(name, if (large) "$display ${if (q.height >= 2160) "4K" else "${q.height}p"}" else display, q.link, ExtractorLinkType.M3U8) {
+                        this.quality = if (large) Qualities.Unknown.value else q.height
+                    }
+                )
+                emitted.incrementAndGet()
+            }
+            if (sizes.isNotEmpty()) return
             callback.invoke(
                 newExtractorLink(name, display, url, if (hls) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO) {
                     this.referer = ref
                     this.headers = h
-                    this.quality = quality
+                    this.quality = if (quality > Qualities.P1080.value) Qualities.Unknown.value else quality
                 }
             )
             emitted.incrementAndGet()
@@ -309,6 +323,12 @@ class AtlanticProvider : MainAPI() {
             }
         }
     }
+
+    /** Each quality in the playlist at [url], through [AtlanticStream]; nothing when it does not list any. */
+    private suspend fun ladder(url: String, headers: Map<String, String>): List<AtlanticStream.Quality> = runCatching {
+        val r = app.get(url, headers = headers, timeout = 10L)
+        AtlanticStream.qualities(r.text, r.url, headers).also { Log.d(TAG, "sizes: ${it.map { q -> q.height }}") }
+    }.onFailure { Log.d(TAG, "sizes: $it") }.getOrDefault(emptyList())
 
     /** "1080p" -> 1080, "4K" -> 2160; anything else is left for the player to work out */
     private fun qualityOf(text: String): Int {

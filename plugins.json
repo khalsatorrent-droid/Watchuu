@@ -720,14 +720,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Vivarium.cs3",
         "status": 1,
-        "version": 10,
+        "version": 11,
         "name": "Vivarium",
         "internalName": "Vivarium",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Movies and TV from Vivarium (vivarium.st) - TMDB catalog, streams read from the site's own player in a hidden browser",
-        "fileSize": 121806,
+        "fileSize": 124688,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -737,7 +737,7 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=vivarium.st&sz=128",
         "apiVersion": 1,
-        "fileHash": "sha256-56de49bb4eb937e539eac5ff38a6b2694f61e44c857a82fc7f37e469c5090e05"
+        "fileHash": "sha256-819b1d8d7aad49e8e75005904fefff17c7cd14df025e06bd1de7d76668e1f8af"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Arc018.cs3",

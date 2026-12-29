@@ -118,7 +118,7 @@ class HiStreamProvider : Catalog() {
 
     override suspend fun loadLinks(
         data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit,
-    ): Boolean = com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback, 1080) { links(data, subtitleCallback, it) }
+    ): Boolean = com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback, 1080, ahead = !isCasting, probe = false) { links(data, subtitleCallback, it) }
 
     private suspend fun links(data: String, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
         val w = Wanted.of(data) ?: return false

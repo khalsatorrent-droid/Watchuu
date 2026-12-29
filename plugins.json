@@ -147,28 +147,6 @@
         "fileHash": "sha256-1360e61f4fdfb6332fd112f5cc6669d44d3e6a21b90a6e3a21c4e764a21bbc9c"
     },
     {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Flixoid.cs3",
-        "status": 1,
-        "version": 6,
-        "name": "Flixoid",
-        "internalName": "Flixoid",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies and TV shows from Flixoid (FlixTech) - TMDB catalogue with multiple stream servers (VidRock, VidLink, VidFast, Vidsrc and more), subtitles and a Cloudflare bypass",
-        "fileSize": 89306,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=flixoid.com&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-8a6eb2716f96bdb39ae847cd0fa2850b2164e0bbba5f7ea5d7811b41410d8e22"
-    },
-    {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/HotPlot.cs3",
         "status": 1,
         "version": 6,

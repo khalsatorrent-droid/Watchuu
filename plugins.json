@@ -87,27 +87,6 @@
         "fileHash": "sha256-d58f381e28eda9d6c1e8dba22241dbd1e4d96829b2a0e583b1556246f877ffb2"
     },
     {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Cinesrc.cs3",
-        "status": 1,
-        "version": 7,
-        "name": "Cinesrc",
-        "internalName": "Cinesrc",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "CineSrc - search any movie or series by title and get every server it offers, resolved through the site's own player",
-        "fileSize": 67350,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=cinesrc.st&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-8f9fd2bbcb12469cd7d9baac9de57fed913bb4642639616e13a109273a93a3ce"
-    },
-    {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/CineTV.cs3",
         "status": 1,
         "version": 6,

@@ -550,14 +550,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Omoiko.cs3",
         "status": 1,
-        "version": 1,
+        "version": 2,
         "name": "Omoiko",
         "internalName": "Omoiko",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Anime from Omoiko with subs, hard subs and dubs in up to 1080p",
-        "fileSize": 77301,
+        "fileSize": 100284,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -567,6 +567,6 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=omoiko.com&sz=%size%",
         "apiVersion": 1,
-        "fileHash": "sha256-fe4bfb1068fdcd59875fe8d06037557fc969872627a9b91b27e991a0e3c02df6"
+        "fileHash": "sha256-abdba0b42e3db64614683dc5d7dd75cfe2c9ced5bd7c8a067038042835941d5c"
     }
 ]

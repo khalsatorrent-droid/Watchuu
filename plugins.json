@@ -742,14 +742,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Arc018.cs3",
         "status": 1,
-        "version": 2,
+        "version": 3,
         "name": "Arc018",
         "internalName": "Arc018",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Movies and TV series from ARC018 (arc018.stream) - HD streams from Vidmoly",
-        "fileSize": 69325,
+        "fileSize": 72206,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -758,7 +758,7 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=arc018.stream&sz=128",
         "apiVersion": 1,
-        "fileHash": "sha256-92bdca491ceb8b693403702cc471e62acffd27ac08c34f34070301dd7bd72742"
+        "fileHash": "sha256-fd24e911c0d8d39147988c12da5912b3312dbfc3776a5506446d1a0396db75d5"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/M4uHD.cs3",

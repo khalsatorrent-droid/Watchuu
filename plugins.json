@@ -187,28 +187,6 @@
         "fileHash": "sha256-e6221c3fd46a5f5438ac0504fbf8020a47a33acd6ce0b74e3503642f90bc374e"
     },
     {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MoviesHub.cs3",
-        "status": 1,
-        "version": 7,
-        "name": "MoviesHub",
-        "internalName": "MoviesHub",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies and web series from Movies Hub (movieshubapk.xyz) - full catalogue, every server and live TV, with all premium content playable",
-        "fileSize": 80265,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "hi",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Live"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=movieshubapk.xyz&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-a374c0fd98e84c9c5e7fe6c1a0956d941efa9e4716cfba6b67d2d852f25318e4"
-    },
-    {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MusicBox.cs3",
         "status": 1,
         "version": 85,

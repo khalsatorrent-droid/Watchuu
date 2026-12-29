@@ -7,7 +7,6 @@ import com.lagradost.cloudstream3.extractors.FilemoonV2
 import com.lagradost.cloudstream3.extractors.StreamWishExtractor
 import com.lagradost.cloudstream3.extractors.Vidmoly
 import com.lagradost.cloudstream3.extractors.Voe
-import com.lagradost.cloudstream3.network.CloudflareKiller
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.loadExtractor
@@ -15,6 +14,7 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
+import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -22,7 +22,8 @@ import org.jsoup.nodes.Element
  * PrimeWire (primewire.mov) - movies and TV shows with links submitted by users.
  *
  * The list of servers is open JSON. The address behind each server is served after a
- * Cloudflare check, which CloudflareKiller lets the app's WebView pass once per session.
+ * Cloudflare check; when it asks "Verify you are human" the check window opens so the user can
+ * tick it once, and the pass is reused for the rest of the batch and later titles.
  */
 class PrimeWireProvider : MainAPI() {
     override var mainUrl = "https://primewire.mov"
@@ -30,8 +31,6 @@ class PrimeWireProvider : MainAPI() {
     override var lang = "en"
     override val hasMainPage = true
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
-
-    private val cf by lazy { CloudflareKiller() }
 
     override val mainPage = mainPageOf(
         "type=movie&sort=Trending" to "Trending Movies",
@@ -48,7 +47,7 @@ class PrimeWireProvider : MainAPI() {
     private val episodeTag = Regex("-season-(\\d+)-episode-(\\d+)")
 
     private suspend fun page(url: String): Document =
-        app.get(url, interceptor = cf, timeout = 30L).document
+        Jsoup.parse(PrimeWireGate.fetch(url, timeout = 30L), url)
 
     // ---------------------------------------------------------------- catalogue
 
@@ -159,7 +158,7 @@ class PrimeWireProvider : MainAPI() {
         var list = "$mainUrl/api/v1/s?type=${target.attr("type")}&s_id=${target.attr("s_id")}"
         target.attr("e_id").takeIf { it.isNotBlank() }?.let { list += "&e_id=$it" }
 
-        val json = JSONObject(app.get(list, referer = data, interceptor = cf, timeout = 30L).text)
+        val json = JSONObject(PrimeWireGate.fetch(list, referer = data, timeout = 30L))
         val array = json.optJSONArray("servers") ?: return false
         val servers = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
             .map { Server(it.optString("name"), it.optString("key")) }
@@ -181,12 +180,11 @@ class PrimeWireProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean = try {
-        val body = app.get(
+        val body = PrimeWireGate.fetch(
             "$mainUrl/links/go/${server.key}?embed=true",
             referer = referer,
-            interceptor = cf,
             timeout = 30L,
-        ).text
+        )
         // After the check the WebView may hand the JSON back wrapped in a small HTML page.
         val link = JSONObject(body.substring(body.indexOf('{'), body.lastIndexOf('}') + 1))
             .optString("link")

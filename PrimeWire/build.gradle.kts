@@ -1,9 +1,9 @@
 // use an integer for version numbers
-version = 1
+version = 2
 
 cloudstream {
     language = "en"
-    description = "Movies and TV shows from PrimeWire (primewire.mov) - community links to Voe, Dood, Vidmoly, Streamwish, Filemoon and more. The first video may take longer while the site's Cloudflare check clears"
+    description = "Movies and TV shows from PrimeWire (primewire.mov) - community links to Voe, Dood, Vidmoly, Streamwish, Filemoon and more. If Cloudflare asks \"Verify you are human\", tick the box in the window once; the pass is then reused."
     authors = listOf("khalsatorrent-droid")
 
     /**

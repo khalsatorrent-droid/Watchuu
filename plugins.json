@@ -2,14 +2,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Atlantic.cs3",
         "status": 1,
-        "version": 10,
+        "version": 11,
         "name": "Atlantic",
         "internalName": "Atlantic",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Atlantic - films and series from TMDB, played through Atlantic's own source resolvers. Works out of the box; the resolver library is downloaded the first time something is played.",
-        "fileSize": 103109,
+        "fileSize": 106480,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -18,7 +18,7 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=atlantic.bz&sz=%size%",
         "apiVersion": 1,
-        "fileHash": "sha256-4f9e875132b1a359e603e804ab1134734ca910bb46b6037c49a3298e29d181ec"
+        "fileHash": "sha256-c5e14cf7c830184cef6ff0fbdce5cb5bf5f303dac15fe432feaa2e0dafa401cd"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/CineTV.cs3",

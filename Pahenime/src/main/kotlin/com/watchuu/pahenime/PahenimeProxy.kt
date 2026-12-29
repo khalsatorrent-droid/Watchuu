@@ -192,7 +192,18 @@ object PahenimeProxy {
         val seconds = ConcurrentHashMap<String, Double>()
         val pieces = java.util.concurrent.atomic.AtomicInteger()
         val leaving = java.util.concurrent.atomic.AtomicBoolean()
+        /** Pieces on their way or ready, and those asked for so far (both under [aheadLock]). */
+        val loading = HashMap<String, Load>()
+        val asked = HashSet<String>()
     }
+
+    private class Load(val task: java.util.concurrent.FutureTask<Got>) {
+        var waiting = 0
+    }
+
+    private const val AHEAD = 6
+    private val aheadLock = Any()
+    private val NUMBERED = Regex("(.*s)(\\d+)$")
 
     private val shows = ConcurrentHashMap<String, Show>()
 
@@ -357,7 +368,7 @@ object PahenimeProxy {
                 val place = q["at"].orEmpty()
                 val isPlaylist = target.startsWith("/p.m3u8")
                 val got = try {
-                    fetch(w, place, isPlaylist)
+                    if (isPlaylist) fetch(w, place, true) else piece(w, place)
                 } catch (e: IOException) {
                     log("${w.quality} ${place.ifEmpty { "playlist" }}: no server sends it (${e.message})")
                     return respond(out, 502, "text/plain", ByteArray(0))
@@ -525,8 +536,54 @@ object PahenimeProxy {
         }
     }
 
-    /** The file at [place], from whichever server sends it. */
-    private fun fetch(w: Watch, place: String, playlist: Boolean): Got {
+    /**
+     * The piece at [place]. When the one before it was asked for too, somebody is reading along, and the next ones are fetched at
+     * the same time: the servers are slow for each connection. The app also reads in jumps, for its preview pictures; a jump
+     * starts nothing extra, and a piece somebody waits for is never dropped.
+     */
+    private fun piece(w: Watch, place: String): Got {
+        val show = show(w)
+        val m = NUMBERED.matchEntire(place)
+        if (m == null || show.seconds[place] == null) return fetch(w, place, false)
+        val head = m.groupValues[1]
+        val n = m.groupValues[2].toInt()
+        val fresh = ArrayList<java.util.concurrent.FutureTask<Got>>()
+        val along: Boolean
+        val mine: Load
+        synchronized(aheadLock) {
+            along = "$head${n - 1}" in show.asked
+            show.asked.add(place)
+            if (along) {
+                val keep = (n - 1..n + AHEAD).map { "$head$it" }.toSet()
+                show.loading.entries.removeAll { it.value.waiting == 0 && it.key !in keep }
+                for (other in shows.values) if (other !== show) other.loading.entries.removeAll { it.value.waiting == 0 }
+            }
+            for (i in n..(if (along) n + AHEAD else n)) {
+                val at = "$head$i"
+                if (show.seconds[at] == null || at in show.loading) continue
+                val task = java.util.concurrent.FutureTask { fetch(w, at, false, ahead = i != n) }
+                show.loading[at] = Load(task)
+                fresh.add(task)
+            }
+            mine = show.loading.getValue(place)
+            mine.waiting++
+        }
+        fresh.forEach { pool.execute(it) }
+        var ok = false
+        try {
+            return mine.task.get().also { ok = true }
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause as? IOException ?: IOException(e.cause?.message ?: "failed")
+        } finally {
+            synchronized(aheadLock) {
+                mine.waiting--
+                if (mine.waiting == 0 && (!ok || !along) && show.loading[place] === mine) show.loading.remove(place)
+            }
+        }
+    }
+
+    /** The file at [place], from whichever server sends it. One fetched [ahead] shares the connection, so it may take its time. */
+    private fun fetch(w: Watch, place: String, playlist: Boolean, ahead: Boolean = false): Got {
         val show = show(w)
         if (playlist && show.current == null) return firstOf(w, place)
         val until = System.currentTimeMillis() + 45_000L
@@ -536,7 +593,7 @@ object PahenimeProxy {
                 val now = System.currentTimeMillis()
                 if (now > until) throw last
                 try {
-                    val g = from(w, on, place, playlist, patient = round > 1)
+                    val g = from(w, on, place, playlist, patient = ahead || round > 1)
                     box(on).sent(now)
                     worked(w, on)
                     // it is being watched: another server is made ready, so that a change costs no time

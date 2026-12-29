@@ -35,7 +35,7 @@ class VivariumProvider : MainAPI() {
     override val hasQuickSearch = false
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries, TvType.Anime)
 
-    private val tmdbApi = "https://api.themoviedb.org/3"
+    private val tmdbApi = "https://api.tmdb.org/3" // the themoviedb.org address is blocked by some Indian networks
     private val tmdbApiKey = "4e44d9029b1270a757cddc766a1bcb63"
     private val tmdbImg = "https://image.tmdb.org/t/p/w500"
     private val tmdbBack = "https://image.tmdb.org/t/p/original"

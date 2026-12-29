@@ -65,28 +65,6 @@
         "fileHash": "sha256-b3303e41fcd9301b983c58626ca749f8dedf241338372dab5bd88c3cf4dfd61f"
     },
     {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/CineLite.cs3",
-        "status": 1,
-        "version": 30,
-        "name": "CineLite",
-        "internalName": "CineLite",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies and TV shows from CineLite (cinelite.xyz) - TMDB catalog with HLS streams",
-        "fileSize": 150616,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime"
-        ],
-        "iconUrl": "https://cinelite.xyz/cinelite-logo.png",
-        "apiVersion": 1,
-        "fileHash": "sha256-d58f381e28eda9d6c1e8dba22241dbd1e4d96829b2a0e583b1556246f877ffb2"
-    },
-    {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/CineTV.cs3",
         "status": 1,
         "version": 6,

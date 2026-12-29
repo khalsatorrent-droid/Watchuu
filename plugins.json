@@ -1,27 +1,5 @@
 [
     {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Almostott.cs3",
-        "status": 1,
-        "version": 5,
-        "name": "Almostott",
-        "internalName": "Almostott",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies, TV and anime from Almostott (almostott.aethoflix.world) - TMDB catalog, 13 embed servers incl. anime (MegaPlay, 4Animo, Vumeto)",
-        "fileSize": 96118,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=almostott.aethoflix.world&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-2d56427c475bb39a145616904644ef0c97ad39c6281ca188722f4ede8b371683"
-    },
-    {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Atlantic.cs3",
         "status": 1,
         "version": 10,

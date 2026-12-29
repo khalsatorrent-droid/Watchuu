@@ -30,6 +30,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *    keeps its audio in separate renditions it is left as-is and only relabelled, so audio is never lost.
  *  - The same URL is never offered twice.
  *  - English subtitles from OpenSubtitles are added when [WatchuuMeta] matched the title to IMDb.
+ *  - With `ahead`, HLS links are loaded through [WatchuuStream]; not for casting, the TV cannot reach it.
+ *  - `probe = false` is for providers that opened every playlist themselves already.
  *  - If the provider throws after some links were found, those links still count as success.
  */
 object WatchuuLinks {
@@ -42,6 +44,8 @@ object WatchuuLinks {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
         maxQuality: Int? = null,
+        ahead: Boolean = false,
+        probe: Boolean = true,
         block: suspend (callback: (ExtractorLink) -> Unit) -> Boolean,
     ): Boolean = coroutineScope {
         val seen: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
@@ -68,12 +72,13 @@ object WatchuuLinks {
             // isActive: a link that arrives after loadLinks has ended can't start a check, only be passed on
             if (this@coroutineScope.isActive && shouldProbe(link)) {
                 jobs += this@coroutineScope.launch {
-                    val verified = try {
+                    val verified = if (!probe) null else try {
                         withTimeoutOrNull(PROBE_TIMEOUT_MS) { verify(link, maxQuality) }
                     } catch (e: Throwable) {
                         null // cancelled or failed: the link itself is still good
                     }
-                    deliver(verified ?: link)
+                    val good = verified ?: link
+                    deliver(if (ahead) WatchuuStream.wrap(good) else good)
                 }
             } else {
                 deliver(link)

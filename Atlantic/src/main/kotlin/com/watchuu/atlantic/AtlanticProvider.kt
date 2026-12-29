@@ -6,6 +6,8 @@ import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.watchuu.common.WatchuuLinks
+import com.watchuu.common.WatchuuStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -274,13 +276,14 @@ class AtlanticProvider : MainAPI() {
             // every quality is a choice of its own; 4K never starts by itself, few connections keep up with it.
             // A device being cast to cannot reach the loader on this one, so it gets the address itself.
             val sizes = if (hls && quality == Qualities.Unknown.value && !isCasting) ladder(url, h + ("Referer" to ref)) else emptyList()
-            for (q in sizes) {
-                val large = q.height > Qualities.P1080.value
-                callback.invoke(
-                    newExtractorLink(name, if (large) "$display ${if (q.height >= 2160) "4K" else "${q.height}p"}" else display, q.link, ExtractorLinkType.M3U8) {
-                        this.quality = if (large) Qualities.Unknown.value else q.height
-                    }
-                )
+            for (height in sizes) {
+                val large = height > Qualities.P1080.value
+                val link = newExtractorLink(name, if (large) "$display ${if (height >= 2160) "4K" else "${height}p"}" else display, url, ExtractorLinkType.M3U8) {
+                    this.referer = ref
+                    this.headers = h
+                    this.quality = if (large) Qualities.Unknown.value else height
+                }
+                callback.invoke(WatchuuStream.wrap(link, height))
                 emitted.incrementAndGet()
             }
             if (sizes.isNotEmpty()) return
@@ -324,10 +327,12 @@ class AtlanticProvider : MainAPI() {
         }
     }
 
-    /** Each quality in the playlist at [url], through [AtlanticStream]; nothing when it does not list any. */
-    private suspend fun ladder(url: String, headers: Map<String, String>): List<AtlanticStream.Quality> = runCatching {
-        val r = app.get(url, headers = headers, timeout = 10L)
-        AtlanticStream.qualities(r.text, r.url, headers).also { Log.d(TAG, "sizes: ${it.map { q -> q.height }}") }
+    /** The qualities listed in the playlist at [url]; nothing when it does not list any. */
+    private suspend fun ladder(url: String, headers: Map<String, String>): List<Int> = runCatching {
+        Regex("#EXT-X-STREAM-INF:[^\\r\\n]*RESOLUTION=(\\d+)x(\\d+)").findAll(app.get(url, headers = headers, timeout = 10L).text)
+            .map { WatchuuLinks.qualityClass(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
+            .distinct().sortedDescending().toList()
+            .also { Log.d(TAG, "sizes: $it") }
     }.onFailure { Log.d(TAG, "sizes: $it") }.getOrDefault(emptyList())
 
     /** "1080p" -> 1080, "4K" -> 2160; anything else is left for the player to work out */

@@ -206,7 +206,9 @@ class MovieBoxWebProvider : MainAPI() {
     ): Boolean {
         val parts = data.split('|')
         if (parts.size < 4) return false
-        val (path, id, season, episode) = parts
+        val (rawPath, id, season, episode) = parts
+        // Cloudstream puts mainUrl in front of episode data; the site wants only the page name.
+        val path = rawPath.substringAfterLast('/')
 
         val answer = WebViewResolver(
             interceptUrl = Regex(DONE),

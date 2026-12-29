@@ -1,9 +1,20 @@
 package com.watchuu.movienerds
 
+import android.util.Base64
+import android.util.Log
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.LoadResponse.Companion.addImdbId
 import com.lagradost.cloudstream3.utils.*
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -24,9 +35,8 @@ import org.json.JSONObject
  *            Origin:      https://movienerds.site
  *            Accept:      application/json
  *
- * It answers in stages: the plain call returns "isFull": true with every provider (6 sources in
- * the first capture), while &fast=1 returns "isFull": false with only the quick ones (3). So the
- * full call is made first and the fast one is only a fallback.
+ * The plain call returns a saved list that often misses servers; bypassCache=1 with the title makes
+ * the site search again and finds the rest, so both are asked and their servers are joined.
  *
  * Two things about the urls, both visible in the captures:
  *
@@ -34,10 +44,8 @@ import org.json.JSONObject
  *    segment -> proxy.ts. The Referer/Origin/User-Agent in each source's "headers" belong to the
  *    upstream CDN the server pulls from, NOT to the proxy. What the browser sends the proxy is
  *    just UA + Origin: https://movienerds.site + Accept, with no referer.
- *  - audio is a query parameter on that same proxy url. The site's own player switches track by
- *    rewriting it - the 16:22 capture shows audio=en, audio=English, audio=english and audio=hi
- *    against otherwise identical urls. So each source can be offered per audio track by rewriting
- *    that parameter rather than re-resolving anything.
+ *  - audio=hi on those urls gives the same video as audio=en. Other languages are sources of their
+ *    own in the answer, so no copies are made here.
  */
 class MovieNerdsProvider : MainAPI() {
     override var mainUrl = "https://movienerds.site"
@@ -273,127 +281,167 @@ class MovieNerdsProvider : MainAPI() {
             if (imdbId.isNotBlank()) append("&imdbId=").append(imdbId)
         }
 
-        val sources = LinkedHashMap<String, JSONObject>()
-        val subtitles = ArrayList<JSONObject>()
+        val claimed = ConcurrentHashMap.newKeySet<String>()
+        val subsSeen = ConcurrentHashMap.newKeySet<String>()
+        val sent = AtomicInteger(0)
 
-        suspend fun collect(q: String): Boolean {
-            val body = runCatching {
-                app.get("$API/api/stream?$q", headers = headers, timeout = 45L).text
-            }.getOrNull() ?: return false
-            val root = runCatching { JSONObject(body) }.getOrNull() ?: return false
+        suspend fun answer(q: String): Unit = coroutineScope {
+            val root = try {
+                JSONObject(app.get("$API/api/stream?$q", headers = headers, timeout = 45L).text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "no answer: $e")
+                return@coroutineScope
+            }
 
-            root.optJSONArray("sources")?.let { arr ->
-                for (i in 0 until arr.length()) {
-                    val s = arr.optJSONObject(i) ?: continue
-                    val u = cleanUrl(s.optString("url").ifBlank { s.optString("rawUrl") })
-                    if (u.startsWith("http") && !sources.containsKey(u)) sources[u] = s
-                }
-            }
-            root.optJSONObject("activeSource")?.let { s ->
-                val u = cleanUrl(s.optString("url").ifBlank { s.optString("rawUrl") })
-                if (u.startsWith("http") && !sources.containsKey(u)) sources[u] = s
-            }
             root.optJSONArray("subtitles")?.let { subs ->
-                for (i in 0 until subs.length()) subs.optJSONObject(i)?.let { subtitles.add(it) }
-            }
-            return root.optBoolean("isFull", false)
-        }
-
-        // Full set first; then the cache-bypass retry the site uses; fast only as a last resort.
-        var complete = collect(query())
-        if (!complete || sources.size < 2) {
-            collect(query(bypass))
-        }
-        if (sources.isEmpty()) {
-            collect(query("fast=1"))
-        }
-        if (sources.isEmpty()) return false
-
-        sources.values.forEach { s ->
-            val url = cleanUrl(s.optString("url").ifBlank { s.optString("rawUrl") })
-            if (!url.startsWith("http")) return@forEach
-
-            val directUrl = cleanUrl(s.optString("rawUrl"))
-            val provider = s.optString("providerName").ifBlank { s.optString("name") }
-            val label = s.optString("displayName").ifBlank { s.optString("name") }
-            val quality = s.optString("quality")
-            val language = s.optString("language")
-
-            val upstreamHeaders = HashMap<String, String>()
-            s.optJSONObject("headers")?.let { h ->
-                for (key in h.keys()) {
-                    val value = h.optString(key)
-                    if (key.isNotBlank() && value.isNotBlank()) upstreamHeaders[key] = value
+                for (i in 0 until subs.length()) {
+                    val sub = subs.optJSONObject(i) ?: continue
+                    val subUrl = sub.optString("url")
+                    if (subUrl.isBlank() || !subsSeen.add(subUrl)) continue
+                    subtitleCallback.invoke(
+                        newSubtitleFile(
+                            sub.optString("label").ifBlank { sub.optString("language").ifBlank { "Subtitle" } },
+                            if (subUrl.startsWith("http")) subUrl else "$API$subUrl"
+                        )
+                    )
                 }
             }
 
-            val proxied = url.contains("/api/stream/proxy")
+            val found = ArrayList<JSONObject>()
+            root.optJSONArray("sources")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { found.add(it) }
+            }
+            if (found.isEmpty()) root.optJSONObject("activeSource")?.let { found.add(it) }
 
-            suspend fun emit(target: String, audioTag: String, suffix: String) {
-                callback.invoke(
-                    newExtractorLink(
-                        source = name,
-                        name = buildString {
-                            append(provider.ifBlank { name })
-                            if (label.isNotBlank() && !label.startsWith(provider)) {
-                                append(" - ").append(label)
-                            }
-                            if (quality.isNotBlank()) append(" [").append(quality).append("]")
-                            if (audioTag.isNotBlank()) append(" (").append(audioTag).append(")")
-                            if (suffix.isNotBlank()) append(suffix)
-                        },
-                        url = target,
-                        type = ExtractorLinkType.M3U8
-                    ) {
-                        this.quality = getQualityFromName(quality)
-                        if (proxied) {
-                            this.referer = "$mainUrl/"
-                            this.headers = mapOf(
-                                "User-Agent" to UA,
-                                "Origin" to mainUrl,
-                                "Accept" to "*/*"
-                            )
-                        } else {
-                            this.referer = upstreamHeaders["Referer"] ?: "$mainUrl/"
-                            this.headers = upstreamHeaders
-                        }
+            // Links carry fresh tokens in every answer, so a server is recognised by what it offers.
+            val counts = HashMap<String, Int>()
+            found.map { s ->
+                val base = listOf(serverOf(s), s.optString("quality"), s.optString("language"), upstreamHost(s)).joinToString("|")
+                val nth = (counts[base] ?: 0) + 1
+                counts[base] = nth
+                "$base|$nth" to s
+            }.map { (key, s) ->
+                launch {
+                    if (!claimed.add(key)) return@launch
+                    val n = try {
+                        offer(s, callback)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "$key: $e")
+                        0
                     }
-                )
-            }
-
-            // The source as the API handed it over, in its own audio.
-            emit(url, language, "")
-
-            // Audio is a parameter on the same proxy url - the site's player switches track by
-            // rewriting it, so offer the tracks it demonstrably serves (en and hi both appear in
-            // the 16:22 capture) without resolving anything again.
-            if (proxied) {
-                val baseAudio = audioOf(url)
-                for (code in AUDIO_TRACKS) {
-                    if (baseAudio != null && baseAudio.equals(code, true)) continue
-                    emit(withAudio(url, code), audioName(code), "")
+                    // a dead saved link may still be alive in the fresh answer
+                    if (n == 0) claimed.remove(key)
+                    Log.d(TAG, "$key -> $n links")
+                    sent.addAndGet(n)
                 }
-            }
-
-            // If the proxy is what fails, rawUrl is the real CDN url with the headers that CDN wants.
-            if (proxied && directUrl.startsWith("http") && directUrl != url) {
-                emit(directUrl, language, " - direct")
-            }
+            }.joinAll()
         }
 
-        subtitles.distinctBy { it.optString("url") }.forEach { sub ->
-            val subUrl = sub.optString("url")
-            if (subUrl.isBlank()) return@forEach
-            val absolute = if (subUrl.startsWith("http")) subUrl else "$API$subUrl"
-            subtitleCallback.invoke(
-                newSubtitleFile(
-                    sub.optString("label").ifBlank { sub.optString("language").ifBlank { "Subtitle" } },
-                    absolute
-                )
+        // The saved answer comes at once but often misses servers; the fresh search has them.
+        coroutineScope {
+            launch { answer(query()) }
+            launch { answer(query(bypass)) }
+        }
+        if (sent.get() == 0) answer(query("fast=1"))
+        return sent.get() > 0
+    }
+
+    private fun serverOf(s: JSONObject): String =
+        s.optString("providerName").ifBlank { s.optString("name") }.ifBlank { name }
+
+    /** The proxy address holds the real one in base64. */
+    private fun upstreamHost(s: JSONObject): String {
+        val url = cleanUrl(s.optString("url").ifBlank { s.optString("rawUrl") })
+        val b64 = Regex("[?&]b64=([^&]+)").find(url)?.groupValues?.get(1)
+            ?: return url.substringAfter("//").substringBefore("/")
+        return runCatching {
+            val plain = java.net.URLDecoder.decode(b64, "UTF-8").replace(' ', '-').replace('+', '-').replace('/', '_')
+            String(Base64.decode(plain, Base64.URL_SAFE)).substringAfter("//").substringBefore("/")
+        }.getOrDefault("")
+    }
+
+    private class Opened(val text: String?, val base: HttpUrl?, val refused: Boolean)
+
+    private suspend fun open(url: String, headers: Map<String, String>): Opened = try {
+        val raw = app.get(url, headers = headers, timeout = 15L).okhttpResponse
+        try {
+            val video = raw.header("Content-Type").orEmpty().startsWith("video/", true)
+            val text = if (raw.isSuccessful && !video) {
+                withContext(Dispatchers.IO) { raw.peekBody(2_000_000L).string() }
+            } else null
+            Opened(text?.takeIf { it.trimStart().startsWith("#EXTM3U") }, raw.request.url, raw.code in 400..499)
+        } finally {
+            raw.close()
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Opened(null, null, false)
+    }
+
+    /** Offers every quality of one server; returns how many links that gave. */
+    private suspend fun offer(s: JSONObject, callback: (ExtractorLink) -> Unit): Int {
+        var url = cleanUrl(s.optString("url").ifBlank { s.optString("rawUrl") })
+        if (!url.startsWith("http")) return 0
+        val rawUrl = cleanUrl(s.optString("rawUrl"))
+        val upstream = HashMap<String, String>()
+        s.optJSONObject("headers")?.let { h ->
+            for (key in h.keys()) h.optString(key).takeIf { it.isNotBlank() }?.let { upstream[key] = it }
+        }
+        val site = mapOf("User-Agent" to UA, "Origin" to mainUrl, "Accept" to "*/*", "Referer" to "$mainUrl/")
+        var send: Map<String, String> = if (url.contains("/api/stream/proxy")) site else upstream
+
+        var opened = open(url, send)
+        if (opened.text == null && rawUrl.startsWith("http") && rawUrl != url) {
+            // the site's proxy fails: the real address may still work
+            val direct = open(rawUrl, upstream)
+            if (direct.text != null) {
+                url = rawUrl
+                send = upstream
+                opened = direct
+            }
+        }
+        if (opened.text == null && opened.refused) return 0
+
+        val language = s.optString("language").lowercase()
+        val label = serverOf(s) + if (language.isBlank()) "" else " (${languageName(language)})"
+        val stated = getQualityFromName(Regex("\\d{3,4}p").find(s.optString("quality"))?.value)
+
+        suspend fun emit(target: String, q: Int) {
+            // The site sends 4K slower than it plays. The player starts the highest quality by itself,
+            // so 4K carries its size in the name and is there to be picked by hand.
+            val heavy = q > Qualities.P1080.value
+            val size = if (!heavy) "" else if (q >= Qualities.P2160.value) " 4K" else " ${q}p"
+            callback.invoke(
+                newExtractorLink(source = name, name = label + size, url = target, type = ExtractorLinkType.M3U8) {
+                    this.quality = if (heavy) Qualities.Unknown.value else q
+                    this.referer = send.entries.firstOrNull { it.key.equals("referer", true) }?.value ?: "$mainUrl/"
+                    this.headers = send
+                }
             )
         }
 
-        return true
+        val text = opened.text.orEmpty()
+        val variants = LinkedHashMap<Int, String>()
+        // with separate audio a single quality would be silent, so that link stays whole
+        val separateAudio = text.lines().any { it.startsWith("#EXT-X-MEDIA:") && it.contains("TYPE=AUDIO") && it.contains("URI=") }
+        if (!separateAudio) {
+            Regex("#EXT-X-STREAM-INF:([^\\r\\n]*)[\\r\\n]+([^#\\s]\\S*)").findAll(text).forEach { m ->
+                val size = Regex("RESOLUTION=(\\d+)x(\\d+)").find(m.groupValues[1]) ?: return@forEach
+                val q = com.watchuu.common.WatchuuLinks.qualityClass(size.groupValues[1].toInt(), size.groupValues[2].toInt())
+                opened.base?.resolve(m.groupValues[2])?.let { if (q !in variants) variants[q] = it.toString() }
+            }
+        }
+        if (variants.isEmpty()) {
+            emit(url, stated)
+            return 1
+        }
+        variants.forEach { (q, target) -> emit(target, q) }
+        return variants.size
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────────
@@ -402,25 +450,8 @@ class MovieNerdsProvider : MainAPI() {
     private fun cleanUrl(url: String): String =
         url.trim().replace("&amp;", "&").replace("\\/", "/")
 
-    private fun audioOf(url: String): String? =
-        Regex("[?&]audio=([^&]*)").find(url)?.groupValues?.get(1)?.let {
-            runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it)
-        }
-
-    private fun withAudio(url: String, code: String): String =
-        if (url.contains("audio=")) {
-            url.replace(Regex("([?&]audio=)[^&]*")) { m -> m.groupValues[1] + code }
-        } else {
-            "$url${if (url.contains('?')) "&" else "?"}audio=$code"
-        }
-
-    private fun audioName(code: String): String = when (code) {
-        "en" -> "English"
-        "hi" -> "Hindi"
-        "ta" -> "Tamil"
-        "te" -> "Telugu"
-        else -> code
-    }
+    private fun languageName(code: String): String =
+        java.util.Locale(code).getDisplayLanguage(java.util.Locale.ENGLISH).ifBlank { code }
 
     private fun payload(
         type: String,
@@ -461,7 +492,6 @@ class MovieNerdsProvider : MainAPI() {
         const val UA = "Mozilla/5.0 (Linux; Android 16; SM-S911B Build/BP4A.251205.006) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.47 Mobile Safari/537.36"
 
-        /** Tracks the proxy is seen serving in the captures. */
-        val AUDIO_TRACKS = listOf("en", "hi")
+        const val TAG = "MovieNerds"
     }
 }

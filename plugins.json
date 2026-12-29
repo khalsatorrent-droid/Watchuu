@@ -104,27 +104,6 @@
         "fileHash": "sha256-a03228507594b9fffde84dab3386274a4187dace6dae2fddb3b2deb6b943dbc0"
     },
     {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/DesireMovies.cs3",
-        "status": 1,
-        "version": 5,
-        "name": "DesireMovies",
-        "internalName": "DesireMovies",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Bollywood, Hollywood and South movies from 1DesireMovies - 480p to 2160p, via hubcloud, hubdrive and gdflix",
-        "fileSize": 64970,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "hi",
-        "tvTypes": [
-            "Movie",
-            "TvSeries"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=1desiremovies.lat&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-1360e61f4fdfb6332fd112f5cc6669d44d3e6a21b90a6e3a21c4e764a21bbc9c"
-    },
-    {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/HotPlot.cs3",
         "status": 1,
         "version": 6,

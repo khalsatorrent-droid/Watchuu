@@ -41,6 +41,7 @@ object WatchuuLinks {
         data: String,
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
+        maxQuality: Int? = null,
         block: suspend (callback: (ExtractorLink) -> Unit) -> Boolean,
     ): Boolean = coroutineScope {
         val seen: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
@@ -68,7 +69,7 @@ object WatchuuLinks {
             if (this@coroutineScope.isActive && shouldProbe(link)) {
                 jobs += this@coroutineScope.launch {
                     val verified = try {
-                        withTimeoutOrNull(PROBE_TIMEOUT_MS) { verify(link) }
+                        withTimeoutOrNull(PROBE_TIMEOUT_MS) { verify(link, maxQuality) }
                     } catch (e: Throwable) {
                         null // cancelled or failed: the link itself is still good
                     }
@@ -147,7 +148,11 @@ object WatchuuLinks {
         }
     }
 
-    private suspend fun verify(link: ExtractorLink): ExtractorLink? {
+    /**
+     * [maxQuality] caps which variant is picked (e.g. 1080): the best one at or below it. When every
+     * variant is above it, the smallest is used, so the link still plays on slow connections.
+     */
+    private suspend fun verify(link: ExtractorLink, maxQuality: Int?): ExtractorLink? {
         val (text, base) = playlist(link.url, link.getAllHeaders()) ?: return null
         if (!text.contains("#EXT-X-STREAM-INF")) return null
 
@@ -180,8 +185,14 @@ object WatchuuLinks {
             }
             i++
         }
-        val best = variants.filter { it.height > 0 }
-            .maxWithOrNull(compareBy<Variant> { it.quality }.thenBy { it.bandwidth }) ?: return null
+        val usable = variants.filter { it.height > 0 }
+        if (usable.isEmpty()) return null
+        val under = if (maxQuality != null) usable.filter { it.quality <= maxQuality } else usable
+        val best = if (under.isNotEmpty()) {
+            under.maxWithOrNull(compareBy<Variant> { it.quality }.thenBy { it.bandwidth })
+        } else {
+            usable.minWithOrNull(compareBy<Variant> { it.quality }.thenBy { it.bandwidth })
+        } ?: return null
 
         val keepMaster = separateTracks || playlist(best.url, link.getAllHeaders()) == null
         val url = if (keepMaster) link.url else best.url

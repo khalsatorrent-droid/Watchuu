@@ -162,7 +162,8 @@ class PressPlayZProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean =
-        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { cb ->
+        // 1080p starts in about 20s; the 4K variant takes over a minute to show a picture on most connections.
+        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback, maxQuality = 1080) { cb ->
             loadLinksRaw(data, cb)
         }
 
@@ -174,10 +175,10 @@ class PressPlayZProvider : MainAPI() {
         } else {
             "movie/$id"
         }
-        // The backup is only opened when the site's default server has nothing.
+        // The site's default is VidNext, but it often finds nothing and costs the full wait, so it goes last.
         val servers = listOf(
-            "VidNext" to "https://vidnext.pro/$path",
             "VidFast" to "https://vidfast.pro/$path",
+            "VidNext" to "https://vidnext.pro/$path",
         )
         for ((server, page) in servers) {
             val stream = try {

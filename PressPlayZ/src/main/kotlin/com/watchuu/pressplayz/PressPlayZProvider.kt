@@ -132,14 +132,16 @@ class PressPlayZProvider : MainAPI() {
                 .filter { ep -> ep.str("air_date")?.let { it <= today } ?: false }
                 .map { ep ->
                     val e = ep.optInt("episode_number")
-                    newEpisode("tv|$id|$n|$e") {
+                    // fix = false keeps "tv|id|season|episode" intact; otherwise Cloudstream
+                    // prefixes mainUrl and the episode is mistaken for the movie page.
+                    newEpisode("tv|$id|$n|$e", {
                         this.name = ep.str("name")
                         this.season = n
                         this.episode = e
                         this.posterUrl = image(ep.str("still_path"))
                         this.description = ep.str("overview")
                         addDate(ep.str("air_date"))
-                    }
+                    }, fix = false)
                 }
         }.flatten()
 
@@ -169,8 +171,9 @@ class PressPlayZProvider : MainAPI() {
 
     private suspend fun loadLinksRaw(data: String, callback: (ExtractorLink) -> Unit): Boolean {
         val parts = data.split('|')
-        val id = parts.getOrNull(1) ?: return false
-        val path = if (parts[0] == "tv") {
+        val kind = parts.getOrNull(0)?.substringAfterLast('/')?.trim()
+        val id = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return false
+        val path = if (kind == "tv") {
             "tv/$id/${parts.getOrNull(2) ?: return false}/${parts.getOrNull(3) ?: return false}"
         } else {
             "movie/$id"

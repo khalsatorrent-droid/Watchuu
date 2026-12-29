@@ -447,14 +447,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Netout.cs3",
         "status": 1,
-        "version": 6,
+        "version": 7,
         "name": "Netout",
         "internalName": "Netout",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "NetOut (netout.pages.dev) - movies, series, anime and dramas with the site's own HLS streams, multiple servers, audio tracks and subtitles",
-        "fileSize": 79896,
+        "fileSize": 80829,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -464,7 +464,7 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=netout.pages.dev&sz=%size%",
         "apiVersion": 1,
-        "fileHash": "sha256-9b7fb1b3842504896c37ad834f5654a3296034b98fbf57dff75d9aab1b891ef6"
+        "fileHash": "sha256-ee1e2bcee08b930d89f7bdfb35a418ab8056d18e5e02e9f2f2624ca29adf29c4"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Pahenime.cs3",

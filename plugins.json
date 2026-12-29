@@ -66,14 +66,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/BikiniFlix.cs3",
         "status": 1,
-        "version": 5,
+        "version": 6,
         "name": "BikiniFlix",
         "internalName": "BikiniFlix",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Movies, TV shows and anime from BikiniFlix - TMDB catalogue, search, standard HLS plus PNG-XOR streams decoded on the fly so every source plays",
-        "fileSize": 83538,
+        "fileSize": 85129,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -83,7 +83,7 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=bikiniflix.xyz&sz=128",
         "apiVersion": 1,
-        "fileHash": "sha256-8d97e6ea2063b38464744c758f8ea3ae7e50ccdf9a7e5e1f23f7fed4f91db96f"
+        "fileHash": "sha256-b3303e41fcd9301b983c58626ca749f8dedf241338372dab5bd88c3cf4dfd61f"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/CineLite.cs3",

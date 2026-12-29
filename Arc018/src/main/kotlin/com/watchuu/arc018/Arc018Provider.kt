@@ -1,5 +1,7 @@
 package com.watchuu.arc018
 
+import android.util.Log
+import android.widget.Toast
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.LoadResponse.Companion.addImdbId
 import com.lagradost.cloudstream3.extractors.ByseSX
@@ -8,9 +10,13 @@ import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.nicehttp.Requests
+import java.net.Inet4Address
 import java.net.URI
 import java.net.URLEncoder
 import kotlinx.coroutines.CancellationException
+import okhttp3.Dns
+import okhttp3.Interceptor
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.nodes.Document
@@ -189,8 +195,7 @@ class Arc018Provider : MainAPI() {
         val origin = "${uri.scheme}://${uri.host}"
 
         if (uri.path.startsWith("/embed-")) {
-            val html = app.get(link, referer = "$mainUrl/", timeout = 25L).text
-            val file = streamFile.find(html)?.groupValues?.get(1) ?: return false
+            val file = playable(link, origin) ?: return false
             callback(
                 newExtractorLink(name, "$name $server", file, ExtractorLinkType.M3U8) {
                     this.referer = "$origin/"
@@ -209,6 +214,56 @@ class Arc018Provider : MainAPI() {
         }
         return found
     }
+
+    /** Prefers IPv4: the site is reachable over IPv6 but the video hosts are not. */
+    private val ipv4 by lazy {
+        val base = app.baseClient
+        val dns = object : Dns {
+            override fun lookup(hostname: String) = base.dns.lookup(hostname).let { all ->
+                all.filterIsInstance<Inet4Address>().ifEmpty { all }
+            }
+        }
+        Requests(base.newBuilder().dns(dns).build())
+    }
+
+    /**
+     * The stream address of an embed page, only when it really answers with a playlist. Anything
+     * else makes the player stop with "manifest malformed", which says nothing about the cause,
+     * so the answer is shown instead.
+     */
+    private suspend fun playable(embed: String, origin: String): String? {
+        var problem = ""
+        for (client in listOf(app, ipv4)) {
+            try {
+                val page = client.get(embed, referer = "$mainUrl/", timeout = 20L)
+                val file = streamFile.find(page.text)?.groupValues?.get(1)
+                if (file == null) {
+                    problem = describe("player page", page.code, page.headers["Content-Type"], page.text)
+                    continue
+                }
+                val answer = client.get(file, referer = "$origin/", timeout = 15L)
+                if (answer.text.trimStart('\uFEFF', ' ', '\r', '\n').startsWith("#EXTM3U")) return file
+                problem = describe(URI(file.substringBefore('?')).host, answer.code, answer.headers["Content-Type"], answer.text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                problem = "${e.javaClass.simpleName}: ${e.message?.take(100)}"
+            }
+        }
+        Log.w(name, "no playlist: $problem")
+        try {
+            CommonActivity.showToast("ARC018: $problem", Toast.LENGTH_LONG)
+        } catch (_: Throwable) {
+        }
+        return null
+    }
+
+    private fun describe(where: String, code: Int, type: String?, body: String): String =
+        "$where answered $code ${type.orEmpty()} \"${body.replace(Regex("<[^>]*>|\\s+"), " ").trim().take(90)}\""
+
+    /** Any interceptor makes the player load through the same connection the check above used. */
+    override fun getVideoInterceptor(extractorLink: ExtractorLink): Interceptor =
+        Interceptor { it.proceed(it.request()) }
 
     /** The embed address names a JSON list of subtitle files for the player. */
     private suspend fun loadSiteSubtitles(link: String, subtitleCallback: (SubtitleFile) -> Unit) {

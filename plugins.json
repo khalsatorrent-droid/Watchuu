@@ -506,14 +506,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/HiStream.cs3",
         "status": 1,
-        "version": 1,
+        "version": 2,
         "name": "HiStream",
         "internalName": "HiStream",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Movies, TV and anime from HiStream - its own players plus the other servers in its list",
-        "fileSize": 109095,
+        "fileSize": 131308,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -523,7 +523,7 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=histream.dpdns.org&sz=%size%",
         "apiVersion": 1,
-        "fileHash": "sha256-b859979bba58627dad5d8b9bd948426f37aa7486f7ffae647dcd9d18f74f8103"
+        "fileHash": "sha256-556f2563724b7fd09265f8c4df569f92ec8833726129fbf67ebbb964de30fcc1"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/VylaTube.cs3",

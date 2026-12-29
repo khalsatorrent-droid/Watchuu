@@ -528,14 +528,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/VylaTube.cs3",
         "status": 1,
-        "version": 1,
+        "version": 2,
         "name": "VylaTube",
         "internalName": "VylaTube",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Movies and TV from VylaTube with the servers in its list",
-        "fileSize": 98159,
+        "fileSize": 120795,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -545,7 +545,7 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=yt.vyla.cc&sz=%size%",
         "apiVersion": 1,
-        "fileHash": "sha256-c87bbcf5237ab530a476470e01f88a17f1f90fa950a38cf295d67d23632381bb"
+        "fileHash": "sha256-36842079e4eaa396ae63335343903e3d395c41a307eb4092a65cb3f29bf4c4b4"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Omoiko.cs3",

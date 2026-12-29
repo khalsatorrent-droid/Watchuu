@@ -806,23 +806,23 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/PrimeWire.cs3",
         "status": 1,
-        "version": 1,
+        "version": 2,
         "name": "PrimeWire",
         "internalName": "PrimeWire",
         "authors": [
             "khalsatorrent-droid"
         ],
-        "description": "Movies and TV shows from PrimeWire (primewire.mov) - community links to Voe, Dood, Vidmoly, Streamwish, Filemoon and more. The first video may take longer while the site's Cloudflare check clears",
-        "fileSize": 65635,
+        "description": "Movies and TV shows from PrimeWire (primewire.mov) - community links to Voe, Dood, Vidmoly, Streamwish, Filemoon and more. If Cloudflare asks Verify",
+        "fileSize": 74805,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
             "Movie",
             "TvSeries"
         ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=primewire.mov&sz=128",
+        "iconUrl": "you",
         "apiVersion": 1,
-        "fileHash": "sha256-8b7702ebb2eeb3a2d070d3b08e933254f507afc326c4140913b70df515bb318b"
+        "fileHash": "sha256-c8ff3a8f51201d5003fecce50b485570dd620025fd0b362255fe99ca41bf5542"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MovieBoxWeb.cs3",

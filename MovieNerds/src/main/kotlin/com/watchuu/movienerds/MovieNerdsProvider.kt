@@ -10,9 +10,14 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import org.json.JSONArray
@@ -174,25 +179,36 @@ class MovieNerdsProvider : MainAPI() {
 
         val episodes = ArrayList<Episode>()
         val seasons = o.optJSONArray("seasons")
-        var fetched = 0
         if (seasons != null) {
-            for (i in 0 until seasons.length()) {
-                val season = seasons.optJSONObject(i) ?: continue
-                val number = season.optInt("season_number", 0)
-                if (season.optInt("episode_count", 0) <= 0 || number <= 0) continue
-                if (fetched >= 10) break
-
-                val seasonBody = runCatching {
-                    app.get(
-                        "https://api.themoviedb.org/3/tv/$id/season/$number?api_key=$TMDB_KEY&language=en-US",
-                        timeout = 25L
-                    ).text
-                }.getOrNull() ?: continue
-                fetched++
-
-                val list = runCatching {
-                    JSONObject(seasonBody).optJSONArray("episodes")
-                }.getOrNull() ?: continue
+            val numbers = (0 until seasons.length()).mapNotNull { seasons.optJSONObject(it) }
+                .filter { it.optInt("episode_count", 0) > 0 }
+                .map { it.optInt("season_number", 0) }
+                .filter { it > 0 }
+            // all at once: one after another a long show took several seconds to open
+            val gate = Semaphore(8)
+            val lists = coroutineScope {
+                numbers.map { number ->
+                    async {
+                        gate.withPermit {
+                            try {
+                                number to JSONObject(
+                                    app.get(
+                                        "https://api.themoviedb.org/3/tv/$id/season/$number?api_key=$TMDB_KEY&language=en-US",
+                                        timeout = 25L
+                                    ).text
+                                ).optJSONArray("episodes")
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w(TAG, "season $number: $e")
+                                number to null
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+            for ((number, list) in lists) {
+                if (list == null) continue
 
                 for (e in 0 until list.length()) {
                     val ep = list.optJSONObject(e) ?: continue
@@ -232,7 +248,7 @@ class MovieNerdsProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean =
-        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { __cb ->
+        com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback, ahead = !isCasting, probe = false) { __cb ->
             loadLinksRaw(data, isCasting, subtitleCallback, __cb)
         }
 
@@ -342,9 +358,19 @@ class MovieNerdsProvider : MainAPI() {
         }
 
         // The saved answer comes at once but often misses servers; the fresh search has them.
+        // The player starts when this ends, so it ends a few seconds after the first server that works.
         coroutineScope {
-            launch { answer(query()) }
-            launch { answer(query(bypass)) }
+            val work = launch {
+                launch { answer(query()) }
+                launch { answer(query(bypass)) }
+            }
+            val clock = launch {
+                while (sent.get() == 0) delay(200)
+                delay(6_000)
+                work.cancel()
+            }
+            work.join()
+            clock.cancel()
         }
         if (sent.get() == 0) answer(query("fast=1"))
         return sent.get() > 0

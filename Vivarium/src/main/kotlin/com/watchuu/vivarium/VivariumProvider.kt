@@ -335,6 +335,8 @@ class VivariumProvider : MainAPI() {
             loadLinksRaw(data, isCasting, subtitleCallback, __cb)
         }
 
+    override fun getVideoInterceptor(extractorLink: ExtractorLink): okhttp3.Interceptor = VivariumMirrors
+
     private suspend fun loadLinksRaw(
         data: String,
         isCasting: Boolean,

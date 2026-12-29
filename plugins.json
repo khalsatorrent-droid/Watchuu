@@ -165,26 +165,6 @@
         "fileHash": "sha256-a66572b322e06d790af14936d5b258d291e6c7cc2d81725aa06de52ba310e6b1"
     },
     {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Monochrome.cs3",
-        "status": 1,
-        "version": 7,
-        "name": "Monochrome",
-        "internalName": "Monochrome",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Lossless music from Monochrome (monochrome.st) - search songs, albums and artists; passes the site's playback check automatically",
-        "fileSize": 82106,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Music"
-        ],
-        "iconUrl": "https://monochrome.st/assets/appicon.png",
-        "apiVersion": 1,
-        "fileHash": "sha256-1ce835da937c69b20a7348ba6597130fc57d86a1e4f50113d010b57dead6d4a4"
-    },
-    {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MovieNerds.cs3",
         "status": 1,
         "version": 11,

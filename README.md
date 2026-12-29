@@ -7,7 +7,7 @@
 [![Build](https://github.com/khalsatorrent-droid/Watchuu/actions/workflows/build.yml/badge.svg)](https://github.com/khalsatorrent-droid/Watchuu/actions/workflows/build.yml)
 [![CloudStream](https://img.shields.io/badge/CloudStream-repository-blueviolet)](https://github.com/recloudstream/cloudstream)
 
-**31 extensions** · movies · TV · anime · short dramas · music · live TV
+**30 extensions** · movies · TV · anime · short dramas · music · live TV
 
 </div>
 
@@ -53,15 +53,15 @@ https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/main/repo.json
 
 | | Type | How many |
 |:-:|---|:-:|
-| 🎬 | Movies | 17 |
-| 📺 | TV series | 18 |
+| 🎬 | Movies | 16 |
+| 📺 | TV series | 17 |
 | 🎌 | Anime | 9 |
 | 🎞️ | Short and Asian dramas | 7 |
 | 🎵 | Music | 4 |
 | 📡 | Live TV | 3 |
 | 🧹 | Tools (Popup Blocker) | 1 |
 
-Some extensions do more than one job, so these add up to more than 31. Most are in English, and a few are in Hindi.
+Some extensions do more than one job, so these add up to more than 30. Most are in English, and a few are in Hindi.
 
 🔞 **Looking for the adult extensions?** They moved to their own repository, [WatchuuXXX](https://github.com/khalsatorrent-droid/watchuuxxx). If you installed any from here, remove them and install them again from there, because updates only arrive there now.
 

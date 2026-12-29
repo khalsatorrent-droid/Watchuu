@@ -169,27 +169,6 @@
         "fileHash": "sha256-8a6eb2716f96bdb39ae847cd0fa2850b2164e0bbba5f7ea5d7811b41410d8e22"
     },
     {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/FlixVision.cs3",
-        "status": 1,
-        "version": 7,
-        "name": "FlixVision",
-        "internalName": "FlixVision",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies & series from the Flix Vision app: TMDB catalogue with its FVStream sources (Dexter, AllMovieLand multi-audio incl. Hindi, VixSrc, Cloudnestra)",
-        "fileSize": 121950,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=flixvision.tv&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-c168efa270c4e862cbff97134068159aa2e0f748b573e4144d2747c624eccbb6"
-    },
-    {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/HotPlot.cs3",
         "status": 1,
         "version": 6,

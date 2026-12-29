@@ -26,6 +26,13 @@ object UnityPrefs {
             prefs?.edit()?.putInt("parallel", v)?.apply()
         }
 
+    /** Close windows that other extensions open over a video. */
+    var blockPopups: Boolean
+        get() = prefs?.getBoolean("block_popups", true) ?: true
+        set(v) {
+            prefs?.edit()?.putBoolean("block_popups", v)?.apply()
+        }
+
     /** CloudStream's own "sync watched episodes" switch, so turning it off also covers movies. */
     val appSyncEnabled: Boolean
         get() {

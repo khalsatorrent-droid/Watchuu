@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -110,6 +111,13 @@ object UnitySettings {
                 .show()
         }
         root.addView(parallelButton)
+
+        root.addView(CheckBox(act).apply {
+            text = "Block pop-ups during videos"
+            isChecked = UnityPrefs.blockPopups
+            setOnCheckedChangeListener { _, on -> UnityPrefs.blockPopups = on }
+        })
+        root.addView(text("Closes windows other extensions open over the player, including \"are you human\" checks. An extension that needs such a check gives no streams here until you pass the check by playing something from that extension directly."))
 
         root.addView(button("Test TMDB") {
             scope.launch {

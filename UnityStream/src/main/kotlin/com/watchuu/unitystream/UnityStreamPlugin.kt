@@ -11,9 +11,14 @@ class UnityStreamPlugin : Plugin() {
         registerMainAPI(UnityStreamProvider())
         runCatching { UnityTmdb.init(context) }
         runCatching { UnityPrefs.init(context) }
+        runCatching { UnityPopups.start() }
         // remembered matches and learned id links live in the plugin's cache folder
         runCatching { TitleMemory.init(context.cacheDir) }
         // Gear icon in Extensions -> this plugin.
         openSettings = { ctx -> UnitySettings.show(ctx) }
+    }
+
+    override fun beforeUnload() {
+        UnityPopups.stop()
     }
 }

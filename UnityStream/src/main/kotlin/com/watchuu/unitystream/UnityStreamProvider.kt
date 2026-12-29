@@ -444,6 +444,7 @@ class UnityStreamProvider : MainAPI() {
             // the same id the app derives from the page url for the saved position
             runCatching { UnitySimkl.followMovie(play, page.replace(mainUrl, "").replace("/", "").hashCode()) }
         }
+        runCatching { UnityPopups.onUnityLinks() }
         return UnityAggregator.collectLinks(this, data, play, isCasting, subtitleCallback, callback)
     }
 }

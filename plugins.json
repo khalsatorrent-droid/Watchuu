@@ -502,5 +502,71 @@
         "iconUrl": "https://www.google.com/s2/favicons?domain=moviebox.ac&sz=128",
         "apiVersion": 1,
         "fileHash": "sha256-9370092f7e7d193106b74a3ef388d1aab325865049ef4e6c183ebe0945441261"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/HiStream.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "HiStream",
+        "internalName": "HiStream",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies, TV and anime from HiStream - its own players plus the other servers in its list",
+        "fileSize": 109095,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=histream.dpdns.org&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-b859979bba58627dad5d8b9bd948426f37aa7486f7ffae647dcd9d18f74f8103"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/VylaTube.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "VylaTube",
+        "internalName": "VylaTube",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV from VylaTube with the servers in its list",
+        "fileSize": 98159,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=yt.vyla.cc&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-c87bbcf5237ab530a476470e01f88a17f1f90fa950a38cf295d67d23632381bb"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Omoiko.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "Omoiko",
+        "internalName": "Omoiko",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Anime from Omoiko with subs, hard subs and dubs in up to 1080p",
+        "fileSize": 77301,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Anime",
+            "AnimeMovie",
+            "OVA"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=omoiko.com&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-fe4bfb1068fdcd59875fe8d06037557fc969872627a9b91b27e991a0e3c02df6"
     }
 ]

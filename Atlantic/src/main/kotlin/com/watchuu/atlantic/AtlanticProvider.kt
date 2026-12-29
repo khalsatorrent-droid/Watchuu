@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * The title is url-encoded so a "?" or "/" in it cannot break the address.
  */
 class AtlanticProvider : MainAPI() {
-    override var mainUrl = "https://atlantic.bz"
+    override var mainUrl = "https://atlantictv.pk"
     override var name = "Atlantic"
     override var lang = "en"
     override val hasMainPage = true
@@ -237,6 +237,7 @@ class AtlanticProvider : MainAPI() {
                 async(Dispatchers.IO) {
                     gate.withPermit {
                         val raw = AtlanticNative.resolve(id, request)
+                        Log.d(TAG, "source $id: ${raw?.take(120) ?: "nothing"}${if (id == "aphrodite" && raw == null) " (${AtlanticAphrodite.lastError})" else ""}")
                         val json = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
                         if (json != null) emitSource(label, AtlanticNative.defaultType(id), json, subtitleCallback, callback, seen, emitted)
                     }

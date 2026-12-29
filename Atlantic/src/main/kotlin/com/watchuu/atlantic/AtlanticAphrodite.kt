@@ -20,13 +20,13 @@ import javax.crypto.spec.SecretKeySpec
 object AtlanticAphrodite {
     private const val TAG = "AtlanticAphrodite"
     private const val ROOT = "https://cdn.hls.lol"
-    private const val ORIGIN = "https://atlantic.bz"
+    private const val ORIGIN = "https://atlantictv.pk"
     private const val UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36"
     private val MASKED = intArrayOf(
-        23, 132, 176, 2, 135, 122, 178, 136, 173, 90, 181, 196, 37, 19, 127, 140,
-        193, 217, 176, 43, 115, 149, 56, 171, 64, 245, 122, 128, 105, 227, 118, 146
-    )
+        90, 112, 107, 5, 180, 40, 32, 43, 101, 118, 92, 199, 151, 106, 242, 207,
+        106, 236, 11, 77, 252, 30, 105, 210, 150, 140, 128, 217, 95, 146, 94, 19
+    ) // plugin v18
 
     private class Session(val sid: String, val key: ByteArray, val exp: Long)
     private class Reply(val code: Int, val body: String)

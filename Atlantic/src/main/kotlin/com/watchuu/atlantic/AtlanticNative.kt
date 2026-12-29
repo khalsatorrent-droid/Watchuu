@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.net.URI
+import java.security.MessageDigest
 import java.util.zip.ZipFile
 
 /**
@@ -22,7 +23,7 @@ import java.util.zip.ZipFile
  * The library is not bundled here. It ships inside Atlantic's plugin apk, which is public and
  * versioned, so this fetches that, pulls the matching `libzstream-crypto.so` out of it and loads it.
  *
- *   https://atlantic.bz/dl/plugin/manifest.json   -> {downloadUrl, hash, latestVersion}
+ *   https://atlantictv.pk/dl/plugin/manifest.json   -> {downloadUrl, hash, latestVersion}
  *   <plugin apk>!/lib/<abi>/libzstream-crypto.so  -> System.load()
  *
  * The resolvers break whenever a site changes and Atlantic ships a new library, so the cached copy
@@ -32,7 +33,9 @@ import java.util.zip.ZipFile
  */
 object AtlanticNative {
     private const val TAG = "Atlantic"
-    private const val MANIFEST = "https://atlantic.bz/dl/plugin/manifest.json"
+    private const val MANIFEST_PATH = "/dl/plugin/manifest.json"
+    /** the site's addresses, newest first */
+    private val HOSTS = listOf("https://atlantictv.pk", "https://atlantic.bz")
     private const val LIB_NAME = "libzstream-crypto.so"
     private const val PREFS = "atlantic"
     private const val KEY_VERSION = "lib_version"
@@ -114,13 +117,44 @@ object AtlanticNative {
         }
     }
 
-    private suspend fun fetchManifest(): JSONObject? = try {
-        JSONObject(app.get(MANIFEST, timeout = 20L).text)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Throwable) {
-        Log.w(TAG, "manifest fetch failed: ${e.message}")
-        null
+    private suspend fun fetchManifest(): JSONObject? {
+        for (host in HOSTS) {
+            try {
+                return JSONObject(app.get(host + MANIFEST_PATH, timeout = 20L).text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w(TAG, "manifest fetch from $host failed: ${e.message}")
+            }
+        }
+        return null
+    }
+
+    /** Fetches the plugin to [apk]; it must be exactly the file the manifest describes. */
+    private suspend fun fetchPlugin(raw: String, hash: String, apk: File): String? {
+        // the manifest can still name an address the site has left, so its path is tried on each one
+        val path = runCatching { URI(raw).rawPath }.getOrNull() ?: raw
+        var problem = "the plugin could not be fetched"
+        for (url in (HOSTS.map { it + "/" + path.trimStart('/') } + raw).filter { it.startsWith("https://") }.distinct()) {
+            try {
+                apk.outputStream().use { out ->
+                    app.get(url, timeout = 180L).body.byteStream().use { it.copyTo(out) }
+                }
+                val md = MessageDigest.getInstance("SHA-256")
+                apk.inputStream().use { i ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) { val n = i.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+                }
+                if (md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }.equals(hash, true)) return null
+                problem = "the plugin does not match its fingerprint"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                problem = "${e.javaClass.simpleName}: ${e.message}"
+            }
+            Log.w(TAG, "plugin from $url: $problem")
+        }
+        return problem
     }
 
     /** returns null on success, otherwise what went wrong */
@@ -128,15 +162,13 @@ object AtlanticNative {
         if (manifest == null) return "the plugin manifest could not be fetched"
         val raw = manifest.optString("downloadUrl")
         if (raw.isBlank()) return "plugin manifest had no download url"
-        // the manifest may give a path instead of a full address
-        val url = runCatching { URI(MANIFEST).resolve(raw).toString() }.getOrDefault(raw)
+        val hash = manifest.optString("hash").substringAfter("sha256:").trim()
+        if (hash.length != 64) return "plugin manifest had no fingerprint"
 
         val apk = File(dir, "plugin.apk")
         val tmp = File(dir, "$LIB_NAME.tmp")
         try {
-            apk.outputStream().use { out ->
-                app.get(url, timeout = 180L).body.byteStream().use { it.copyTo(out) }
-            }
+            fetchPlugin(raw, hash, apk)?.let { return it }
 
             val abis = Build.SUPPORTED_ABIS.toList()
             ZipFile(apk).use { zip ->

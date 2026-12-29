@@ -233,14 +233,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Pahenime.cs3",
         "status": 1,
-        "version": 9,
+        "version": 10,
         "name": "Pahenime",
         "internalName": "Pahenime",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Anime from Pahenime - catalogue, search, series details and every episode/quality, with the site's image-wrapped HLS decoded through a localhost proxy",
-        "fileSize": 96195,
+        "fileSize": 120475,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -248,7 +248,7 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=pahenime.com&sz=128",
         "apiVersion": 1,
-        "fileHash": "sha256-16a50eeabbff3f0c810b2cba40af14f6bdcf01e60e41af4178107f7c7b5d3bc3"
+        "fileHash": "sha256-2a43ca7ad0d7ea85c3ea8e60e52821f9261c5d9eb564ee2643feaa8a8270599c"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/PopupBlocker.cs3",

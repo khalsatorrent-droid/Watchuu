@@ -14,9 +14,15 @@ import com.lagradost.nicehttp.Requests
 import java.net.Inet4Address
 import java.net.URI
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.nodes.Document
@@ -242,7 +248,10 @@ class Arc018Provider : MainAPI() {
                     continue
                 }
                 val answer = client.get(file, referer = "$origin/", timeout = 15L)
-                if (answer.text.trimStart('\uFEFF', ' ', '\r', '\n').startsWith("#EXTM3U")) return file
+                if (isPlaylist(answer.text)) {
+                    remember(client, file, answer.text, "$origin/")
+                    return file
+                }
                 problem = describe(URI(file.substringBefore('?')).host, answer.code, answer.headers["Content-Type"], answer.text)
             } catch (e: CancellationException) {
                 throw e
@@ -250,20 +259,66 @@ class Arc018Provider : MainAPI() {
                 problem = "${e.javaClass.simpleName}: ${e.message?.take(100)}"
             }
         }
-        Log.w(name, "no playlist: $problem")
-        try {
-            CommonActivity.showToast("ARC018: $problem", Toast.LENGTH_LONG)
-        } catch (_: Throwable) {
-        }
+        tell(problem)
         return null
     }
 
     private fun describe(where: String, code: Int, type: String?, body: String): String =
         "$where answered $code ${type.orEmpty()} \"${body.replace(Regex("<[^>]*>|\\s+"), " ").trim().take(90)}\""
 
-    /** Any interceptor makes the player load through the same connection the check above used. */
-    override fun getVideoInterceptor(extractorLink: ExtractorLink): Interceptor =
-        Interceptor { it.proceed(it.request()) }
+    private fun isPlaylist(text: String) = text.trimStart('\uFEFF', ' ', '\r', '\n').startsWith("#EXTM3U")
+
+    private val checked = ConcurrentHashMap<String, String>()
+
+    /** Keeps the playlists that were just read, so the player does not have to load them again. */
+    private suspend fun remember(client: Requests, master: String, text: String, referer: String) {
+        if (checked.size > 40) checked.clear()
+        checked[master] = text
+        text.lines().filter { it.startsWith("http") && it.contains(".m3u8") }.distinct().take(6).amap { url ->
+            try {
+                val variant = client.get(url, referer = referer, timeout = 10L).text
+                if (isPlaylist(variant)) checked[url] = variant
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // The player will ask for it itself.
+            }
+        }
+    }
+
+    /** OkHttp may escape an address slightly differently from the playlist, so compare what it makes of both. */
+    private fun lookup(url: String): String? =
+        checked[url] ?: checked.entries.firstOrNull { it.key.toHttpUrlOrNull()?.toString() == url }?.value
+
+    @Volatile private var toldAt = 0L
+
+    private fun tell(problem: String) {
+        Log.w(name, problem)
+        val now = System.currentTimeMillis()
+        if (now - toldAt < 20_000L) return
+        toldAt = now
+        try {
+            CommonActivity.showToast("ARC018 v3: $problem", Toast.LENGTH_LONG)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Answers playlist requests from [checked], and reports a video piece that is really a web page. */
+    override fun getVideoInterceptor(extractorLink: ExtractorLink): Interceptor = Interceptor { chain ->
+        val request = chain.request()
+        val saved = lookup(request.url.toString())
+        if (saved != null) {
+            return@Interceptor Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(saved.toResponseBody("application/vnd.apple.mpegurl".toMediaType())).build()
+        }
+        val response = chain.proceed(request)
+        val type = response.header("Content-Type").orEmpty()
+        if (request.url.host != "127.0.0.1" && (!response.isSuccessful || type.contains("text/html"))) {
+            val start = runCatching { response.peekBody(600).string() }.getOrDefault("")
+            tell(describe(request.url.host + "/" + request.url.pathSegments.last(), response.code, type, start))
+        }
+        response
+    }
 
     /** The embed address names a JSON list of subtitle files for the player. */
     private suspend fun loadSiteSubtitles(link: String, subtitleCallback: (SubtitleFile) -> Unit) {

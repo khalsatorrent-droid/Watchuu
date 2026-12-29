@@ -24,6 +24,8 @@ import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -40,8 +42,10 @@ import java.util.concurrent.ConcurrentHashMap
  *   POST /api/catalog/find {q}           -> search results
  *   GET  /api/anime/{uuid}               -> {series, episodes, related}
  *   GET  /api/episode/{episodeId}        -> episode + playlist
+ *   GET  /api/browser-session            -> a session cookie; everything under /stream needs it
  *   GET  /stream/metadata/{episodeId}    -> servers, resolutions, audio tracks
- *   POST /stream/start/{episodeId}       -> {streamUrl} (image-wrapped HLS)
+ *   POST /stream/playback-token/{episodeId} -> {token}
+ *   POST /stream/start/{episodeId}       -> {streamUrl} (image-wrapped HLS), wants that token
  *
  * The stream is HLS disguised as images (PNG playlists, JPEG segments); the
  * PahenimeProxy localhost server strips the image headers before handing it to
@@ -231,20 +235,56 @@ class PahenimeProvider : MainAPI() {
             loadLinksRaw(data, isCasting, subtitleCallback, __cb)
         }
 
+    private val sessionLock = Mutex()
+    @Volatile private var session: Map<String, String> = emptyMap()
+
+    /** The cookie the site's own player fetches before anything under /stream answers. */
+    private suspend fun session(renew: Map<String, String>? = null): Map<String, String> = sessionLock.withLock {
+        // several requests can be refused at once: only the first of them fetches a new one
+        if (session.isEmpty() || session === renew) {
+            val res = app.get("$SITE/api/browser-session", headers = headers(), timeout = 30L, interceptor = cf)
+            session = res.cookies.toMap()
+            dbg("session ${res.code}: ${session.keys}")
+        }
+        session
+    }
+
+    private class Answer(val code: Int, val text: String)
+
+    /** A request under /stream with the session, renewed once when the site refuses it. */
+    private suspend fun stream(path: String, body: JSONObject? = null, post: Boolean = body != null): Answer {
+        var used = session()
+        var answer = Answer(0, "")
+        for (attempt in 0..1) {
+            val h = headers() + ("Content-Type" to "application/json")
+            val res = if (post) {
+                app.post(
+                    "$SITE$path", headers = h, cookies = used,
+                    requestBody = (body?.toString() ?: "").toRequestBody(jsonMedia), timeout = 60L, interceptor = cf,
+                )
+            } else {
+                app.get("$SITE$path", headers = headers(), cookies = used, timeout = 60L, interceptor = cf)
+            }
+            answer = Answer(res.code, res.text)
+            if (res.code != 401 && res.code != 403) break
+            dbg("$path refused: ${res.code} ${answer.text.take(80)}")
+            if (attempt == 0) used = session(used)
+        }
+        return answer
+    }
+
     /** Has the site prepare the stream on one of its servers: its address there, or null when the site gives none. */
     private suspend fun startStream(w: PahenimeProxy.Watch, server: String): String? {
+        val token = JSONObject(stream("/stream/playback-token/${w.episode}", post = true).text).optString("token")
         val body = JSONObject()
             .put("quality", w.quality)
             .put("audioIndex", w.audio)
             .put("serverUrl", server)
-        val res = app.post(
-            "$SITE/stream/start/${w.episode}",
-            headers = headers() + ("Content-Type" to "application/json"),
-            requestBody = body.toString().toRequestBody(jsonMedia),
-            timeout = 60L,
-            interceptor = cf,
-        )
-        return JSONObject(res.text).optString("streamUrl").ifBlank { null }
+            .put("playbackToken", token)
+        val answer = stream("/stream/start/${w.episode}", body)
+        val url = JSONObject(answer.text).optString("streamUrl").ifBlank { null }
+        if (url == null) dbg("start ${w.quality}: ${answer.code} ${answer.text.take(120)}")
+        return url
     }
 
     private class Known(val at: Long, val json: JSONObject)
@@ -254,7 +294,7 @@ class PahenimeProvider : MainAPI() {
     private suspend fun metadata(epId: String): JSONObject {
         val now = System.currentTimeMillis()
         known[epId]?.takeIf { now - it.at < 10 * 60_000L }?.let { return it.json }
-        val j = JSONObject(app.get("$SITE/stream/metadata/$epId", headers = headers(), timeout = 60L, interceptor = cf).text)
+        val j = JSONObject(stream("/stream/metadata/$epId").text)
         if (known.size > 100) known.clear()
         if ((j.optJSONArray("resolutions")?.length() ?: 0) > 0) known[epId] = Known(now, j)
         return j

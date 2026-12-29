@@ -805,14 +805,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MovieBoxWeb.cs3",
         "status": 1,
-        "version": 1,
+        "version": 2,
         "name": "MovieBoxWeb",
         "internalName": "MovieBoxWeb",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Movies, TV shows, anime and short dramas from MovieBox (moviebox.ac) - direct 360p to 1080p streams with subtitles. Blocked by some internet providers, which then needs a VPN",
-        "fileSize": 67042,
+        "fileSize": 68075,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -823,7 +823,7 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=moviebox.ac&sz=128",
         "apiVersion": 1,
-        "fileHash": "sha256-cea7242cc97ddf133651a421fa6e8c3355c97ff32d6a273f0c78ac47e2ce8746"
+        "fileHash": "sha256-9370092f7e7d193106b74a3ef388d1aab325865049ef4e6c183ebe0945441261"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/PressPlayZ.cs3",

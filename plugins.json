@@ -572,14 +572,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/TungTube.cs3",
         "status": 1,
-        "version": 1,
+        "version": 2,
         "name": "TungTube",
         "internalName": "TungTube",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Movies, TV shows and anime from TungTube (media.tung.download) - plays the site's own ready-made streams",
-        "fileSize": 121496,
+        "fileSize": 127332,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -589,6 +589,6 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=media.tung.download&sz=%size%",
         "apiVersion": 1,
-        "fileHash": "sha256-27912eb7f97fd8d8652c063d7d18af8dda14cc4df21517576ab0918c1bf3967d"
+        "fileHash": "sha256-c4eab6f063db81d4674f2d6c25f079bbca248af078a4664646dfd944f4cc64e4"
     }
 ]

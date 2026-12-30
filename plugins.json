@@ -568,5 +568,27 @@
         "iconUrl": "https://www.google.com/s2/favicons?domain=omoiko.com&sz=%size%",
         "apiVersion": 1,
         "fileHash": "sha256-abdba0b42e3db64614683dc5d7dd75cfe2c9ced5bd7c8a067038042835941d5c"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/TungTube.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "TungTube",
+        "internalName": "TungTube",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies, TV shows and anime from TungTube (media.tung.download) - plays the site's own ready-made streams",
+        "fileSize": 121496,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=media.tung.download&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-27912eb7f97fd8d8652c063d7d18af8dda14cc4df21517576ab0918c1bf3967d"
     }
 ]

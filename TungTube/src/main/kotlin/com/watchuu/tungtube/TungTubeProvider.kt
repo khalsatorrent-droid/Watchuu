@@ -9,15 +9,22 @@ import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import java.net.URLEncoder
+import com.watchuu.common.WatchuuStream
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -46,10 +53,15 @@ class TungTubeProvider : MainAPI() {
         private const val IMAGE = "https://image.tmdb.org/t/p/"
         private const val UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        private const val MAX_LINKS = 4
+        private const val LOWER_LINKS = 2
         private const val MAX_PER_GROUP = 2
-        private const val GROUP_WINDOW_MS = 12_000L
-        private const val TIME_BUDGET_MS = 65_000L
+        private const val TOP_BUDGET_MS = 40_000L
+        private const val LOWER_BUDGET_MS = 55_000L
+        private const val EXTRA_BUDGET_MS = 16_000L
+        private const val CHECK_MS = 14_000L
+        private const val CHECK_BYTES = 4_000_000L
+        /** Playback loads three pieces side by side, the check uses one connection. */
+        private const val CHECK_SHARE = 0.6
     }
 
     override var mainUrl = SITE
@@ -405,15 +417,16 @@ class TungTubeProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ): Boolean = com.watchuu.common.WatchuuLinks.process(data, subtitleCallback, callback) { cb ->
-        links(data, subtitleCallback, cb)
+        links(data, isCasting, subtitleCallback, cb)
     }
 
-    private data class ReadyLink(
+    private class ReadyLink(
         val url: String,
         val quality: Int,
         val size: Long,
-        val order: Int,
-        val title: String,
+        val file: String,
+        /** Length in seconds when the site can cut the film into short pieces, otherwise 0. */
+        val pieces: Double,
     )
 
     private fun resolution(quality: String, vararg extra: String): Int? {
@@ -456,20 +469,75 @@ class TungTubeProvider : MainAPI() {
         return !(c.contains("av1") || c.contains("vp9") || c.contains("vp8"))
     }
 
-    /** Lower is tried first: an exact single episode on a healthy source, then ready cached ones. */
-    private fun tier(o: JSONObject, tv: Boolean): Int {
-        val cached = o.optBoolean("cached", false)
-        val weak = o.optBoolean("weak", false)
-        val exact = !tv || o.optBoolean("exact", false)
-        return when {
-            exact && cached && !weak -> 0
-            exact && !weak -> 1
-            cached && !weak -> 2
-            exact -> 3
-            cached -> 4
-            !weak -> 5
-            else -> 6
+    private val otherSound = Regex("(?i)(?<![a-z])(ita|multi|dual|hindi|rus|french|vff|german|spanish|latino|turko?)(?![a-z])")
+
+    /**
+     * Best first. The site's server fetches the film from the people sharing it while it plays, so how many
+     * there are matters most. The size is only known for films: for a season it is that of all episodes.
+     */
+    private fun ranked(list: List<JSONObject>, tv: Boolean): List<JSONObject> = list.sortedWith(
+        compareByDescending<JSONObject> { it.optBoolean("cached", false) }
+            .thenBy { it.optBoolean("weak", false) }
+            .thenByDescending { it.optInt("seeders", 0) >= 50 }
+            .thenBy { otherSound.containsMatchIn(text(it, "title")) }
+            .thenBy { if (tv) 0L else it.optLong("size", 0L).let { s -> if (s <= 0L) Long.MAX_VALUE else s } }
+            .thenByDescending { it.optInt("seeders", 0) }
+    )
+
+    private fun piecesUrl(url: String) = url + (if ('?' in url) "&" else "?") + "qk=3&p=index.m3u8&c=1"
+
+    /** The film as a list of short pieces, the way the site's own player opens it. */
+    private suspend fun piecesLength(url: String): Double = try {
+        val res = app.get(piecesUrl(url), headers = mapOf("User-Agent" to UA, "Referer" to "$mainUrl/"), timeout = 12L)
+        val raw = res.okhttpResponse
+        val list = withContext(Dispatchers.IO) {
+            raw.use { if (it.isSuccessful && it.header("Content-Type").orEmpty().contains("mpegurl")) it.peekBody(4_000_000L).string() else "" }
         }
+        if (!list.startsWith("#EXTM3U") || "#EXT-X-ENDLIST" !in list) 0.0
+        else Regex("#EXTINF:([\\d.]+)").findAll(list).sumOf { it.groupValues[1].toDoubleOrNull() ?: 0.0 }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Log.d(TAG, "no pieces: ${e.message}")
+        0.0
+    }
+
+    private val checkClient by lazy {
+        app.baseClient.newBuilder().callTimeout(CHECK_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(CHECK_MS, TimeUnit.MILLISECONDS).build()
+    }
+
+    /** The start of a film is always there; this reads a bit further on to see whether the rest keeps up. */
+    private suspend fun keepsUp(link: ReadyLink, tv: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val seconds = if (link.pieces > 0) link.pieces else if (tv) 3_000.0 else 7_200.0
+        val need = link.size / seconds
+        // another spot each time: the server keeps what was read before, so the same one would always look fast
+        val from = (link.size * Random.nextDouble(0.1, 0.9)).toLong()
+        val asked = System.currentTimeMillis()
+        var first = 0L
+        var got = 0L
+        try {
+            val request = Request.Builder().url(link.url).header("User-Agent", UA).header("Referer", "$mainUrl/")
+                .header("Range", "bytes=$from-${from + CHECK_BYTES - 1}").build()
+            checkClient.newCall(request).execute().use { r ->
+                if (r.code != 206) return@use
+                val buffer = ByteArray(32_768)
+                val input = r.body.byteStream()
+                while (got < CHECK_BYTES) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    if (first == 0L) first = System.currentTimeMillis()
+                    got += n
+                }
+            }
+        } catch (e: IOException) {
+            // out of time: what came until now counts
+        }
+        val pace = if (first == 0L) 0.0 else got * 1000.0 / maxOf(50L, System.currentTimeMillis() - first)
+        val good = got >= 500_000L && pace >= need * CHECK_SHARE
+        Log.d(TAG, "check ${link.file}: needs ${(need / 1000).toInt()} KB/s, got ${(pace / 1000).toInt()} KB/s " +
+            "after ${if (first == 0L) -1 else first - asked} ms -> ${if (good) "keeps up" else "slow"}")
+        good
     }
 
     private fun siteSubtitles(o: JSONObject, tv: Boolean, season: Int, episode: Int): List<Pair<String, String>> {
@@ -490,6 +558,7 @@ class TungTubeProvider : MainAPI() {
 
     private suspend fun links(
         data: String,
+        isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ): Boolean {
@@ -535,157 +604,155 @@ class TungTubeProvider : MainAPI() {
         val groupKeys = pool.map { resOf[text(it, "info_hash")] ?: 0 }.distinct()
             .sortedWith(compareByDescending<Int> { it > 0 }.thenByDescending { it })
         val groups = groupKeys.map { key -> key to pool.filter { (resOf[text(it, "info_hash")] ?: 0) == key } }
-        val groupIndex = HashMap<String, Int>()
-        groups.forEachIndexed { index, (_, list) -> for (it in list) groupIndex[text(it, "info_hash")] = index }
         Log.d(TAG, "sources $type/$id S${season}E$episode: ${items.size} total, ${browserItems.size} browser; " +
             "rungs ${groups.joinToString { "${it.first}p:${it.second.size}" }}")
 
         // The server races the asked source against every other source not named in avoid and hands back
-        // whichever is ready first. To keep the chosen quality, all sources on other rungs go in avoid
-        // (fastest racers, cached + browser, first in case the server only reads the head of the list).
+        // whichever is ready first, which may be another quality or one hardly anybody shares. So all others
+        // go in avoid (fastest racers, cached + browser, first in case the server only reads the head of the list).
         val avoidOrder = items.sortedWith(
             compareByDescending<JSONObject> { it.optBoolean("cached", false) && it.optBoolean("browser", false) }
                 .thenByDescending { it.optBoolean("cached", false) }
                 .thenByDescending { it.optBoolean("browser", false) }
         ).map { text(it, "info_hash") }.distinct()
 
-        fun avoidFor(target: String, group: Int, tried: Set<String>): JSONArray {
-            val list = LinkedHashSet<String>()
-            for (h in avoidOrder) {
-                if (h == target) continue
-                if (h in tried || (groupIndex[h] ?: group) != group) list.add(h)
-            }
-            return JSONArray(list.toList())
-        }
+        fun allBut(target: String) = JSONArray(avoidOrder.filter { it != target })
 
-        fun withinGroup(list: List<JSONObject>): List<JSONObject> = list.sortedWith(
-            compareBy<JSONObject> { tier(it, tv) }
-                .thenBy { it.optLong("size", 0L).let { s -> if (s <= 0L) Long.MAX_VALUE else s } }
-                .thenByDescending { it.optInt("seeders", 0) }
-                .thenByDescending { it.optDouble("score", 0.0) }
-        )
-
-        val ready = ArrayList<ReadyLink>()
-        val seenFiles = HashSet<String>()
-        val tried = LinkedHashSet<String>()
         val started = System.currentTimeMillis()
-        var order = 0
+        fun spent() = System.currentTimeMillis() - started
 
-        for ((gi, pair) in groups.withIndex()) {
-            if (ready.size >= MAX_LINKS || System.currentTimeMillis() - started > TIME_BUDGET_MS) break
-            val (resKey, list) = pair
-            val ranked = withinGroup(list)
-            val cachedOnes = ranked.filter { it.optBoolean("cached", false) }
-            val slowOnes = ranked.filterNot { it.optBoolean("cached", false) }
-            // Cached rungs first (ready in a second or two). A rung without cached sources gets a single
-            // uncached probe only while there is time to spare, so a slow 4K torrent never hides 1080p/720p.
-            val plan = ArrayList<JSONObject>()
-            plan.addAll(cachedOnes.take(MAX_PER_GROUP))
-            if (plan.isEmpty() && slowOnes.isNotEmpty() && System.currentTimeMillis() - started < TIME_BUDGET_MS - 14_000L) {
-                plan.add(slowOnes.first())
-            }
-            val groupStarted = System.currentTimeMillis()
-            val groupBefore = ready.size
-            for (item in plan) {
-                if (ready.size >= MAX_LINKS || System.currentTimeMillis() - started > TIME_BUDGET_MS) break
-                if (System.currentTimeMillis() - groupStarted > GROUP_WINDOW_MS) break
-                val hash = text(item, "info_hash")
-                val magnet = text(item, "magnet")
-                if (hash in tried) continue
-                tried.add(hash)
-
-                var polls = 0
-                while (polls <= 1) {
-                    if (System.currentTimeMillis() - started > TIME_BUDGET_MS) break
-                    val body = JSONObject()
-                        .put("info_hash", hash)
-                        .put("magnet", magnet)
-                        .put("season", season)
-                        .put("episode", episode)
-                        .put("label", label)
-                        .put("direct", true)
-                        .put("tmdb", id)
-                        .put("media", type)
-                        .put("hevc", 1)
-                        .put("avoid", avoidFor(hash, gi, tried))
-                    val ans = try {
-                        authed("/api/play", body, timeout = 75L)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        Log.d(TAG, "play ${resKey}p ${hash.take(8)} failed: ${e.message}")
-                        break
-                    }
-                    if (ans.code !in 200..299) {
-                        Log.d(TAG, "play ${resKey}p ${hash.take(8)} HTTP ${ans.code}: ${ans.text.take(120)}")
-                        break
-                    }
-                    val o = runCatching { JSONObject(ans.text) }.getOrNull() ?: break
-                    val state = text(o, "state")
-                    if (state == "ready") {
-                        val url = text(o, "url")
-                        if (url.isBlank()) break
-                        val raced = text(o, "raced").takeIf { it.isNotBlank() }
-                        if (raced != null && raced != hash) tried.add(raced)
-                        val key = "${o.optLong("torrent_id", 0L)}:${text(o, "file")}:${o.optLong("size", 0L)}"
-                        if (seenFiles.add(key)) {
-                            val actual = resolution(text(o, "file")) ?: resKey.takeIf { it > 0 }
-                            val link = ReadyLink(
-                                url = if (url.startsWith("http")) url else fixUrl(url),
-                                quality = qualityValue(actual),
-                                size = o.optLong("size", 0L).takeIf { it > 0L } ?: item.optLong("size", Long.MAX_VALUE),
-                                order = order++,
-                                title = text(o, "file").ifBlank { text(item, "title") },
-                            )
-                            ready.add(link)
-                            Log.d(TAG, "ready #${ready.size} rung=${resKey}p ${hash.take(8)} raced=${raced?.take(8) ?: "-"} q=${link.quality} size=${link.size} file=${link.title}")
-                            val subSeen = HashSet<String>()
-                            for ((subUrl, _) in siteSubtitles(o, tv, season, episode)) {
-                                if (subSeen.add(subUrl)) subtitleCallback(newSubtitleFile("Subtitle", subUrl))
-                            }
-                        }
-                        break
-                    }
-                    if (state == "preparing") {
-                        val status = text(o, "status")
-                        Log.d(TAG, "play ${resKey}p ${hash.take(8)} preparing status=$status progress=${o.optDouble("progress", 0.0)} speed=${o.optLong("speed", 0L)}")
-                        if (status == "slow" || polls >= 1) break
-                        polls++
-                        // the server already waited for the start of the file; ask again right away, like the site does
-                        delay(500L)
-                        continue
-                    }
-                    Log.d(TAG, "play ${resKey}p ${hash.take(8)} state=$state ${text(o, "message").take(120)}")
-                    break
+        /** Asks the site for this one source; null when it is not ready in time. */
+        suspend fun open(item: JSONObject, gi: Int, tried: MutableSet<String>, budget: Long): ReadyLink? {
+            val resKey = groups[gi].first
+            val hash = text(item, "info_hash")
+            if (!tried.add(hash)) return null
+            for (poll in 0..1) {
+                if (spent() > budget) return null
+                val body = JSONObject()
+                    .put("info_hash", hash)
+                    .put("magnet", text(item, "magnet"))
+                    .put("season", season)
+                    .put("episode", episode)
+                    .put("label", label)
+                    .put("direct", true)
+                    .put("tmdb", id)
+                    .put("media", type)
+                    .put("hevc", 1)
+                    .put("avoid", allBut(hash))
+                val ans = try {
+                    authed("/api/play", body, timeout = 30L)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    Log.d(TAG, "play ${resKey}p ${hash.take(8)} failed: ${e.message}")
+                    return null
                 }
-                if (ready.size > groupBefore) break
+                val o = runCatching { JSONObject(ans.text) }.getOrNull()
+                if (ans.code !in 200..299 || o == null) {
+                    Log.d(TAG, "play ${resKey}p ${hash.take(8)} HTTP ${ans.code}: ${ans.text.take(120)}")
+                    return null
+                }
+                when (text(o, "state")) {
+                    "ready" -> {
+                        val url = text(o, "url").ifBlank { return null }
+                            .let { if (it.startsWith("http")) it else fixUrl(it) }
+                        text(o, "raced").takeIf { it.isNotBlank() }?.let { tried.add(it) }
+                        val file = text(o, "file").ifBlank { text(item, "title") }
+                        val res = resolution(text(o, "file")) ?: resKey.takeIf { it > 0 }
+                        for ((sub, _) in siteSubtitles(o, tv, season, episode).distinctBy { it.first }) {
+                            subtitleCallback(newSubtitleFile("Subtitle", sub))
+                        }
+                        val link = ReadyLink(url, qualityValue(res), o.optLong("size", 0L), file, piecesLength(url))
+                        Log.d(TAG, "ready ${resKey}p ${hash.take(8)} in ${spent()} ms, ${link.size / 1_000_000} MB, " +
+                            "pieces ${link.pieces.toInt()} s: $file")
+                        return link
+                    }
+                    "preparing" -> {
+                        Log.d(TAG, "play ${resKey}p ${hash.take(8)} preparing ${text(o, "status")}")
+                        if (text(o, "status") == "slow") return null
+                        delay(500L) // the server already waited for the start of the film; ask again right away
+                    }
+                    else -> {
+                        Log.d(TAG, "play ${resKey}p ${hash.take(8)}: ${text(o, "message").take(120)}")
+                        return null
+                    }
+                }
             }
+            return null
         }
 
-        if (ready.isEmpty()) {
-            Log.d(TAG, "no ready stream for $type/$id ($season/$episode) in ${System.currentTimeMillis() - started} ms")
-            return false
-        }
+        val names = HashMap<String, Int>()
 
-        // 4K first, then 1080p, then 720p ... (the order the rungs were collected in).
-        val sortedReady = ready.sortedWith(
-            compareByDescending<ReadyLink> { it.quality }.thenBy { it.order }
-        )
-        val labelCount = HashMap<String, Int>()
-        for (r in sortedReady) {
-            val base = listOfNotNull(name, qualityLabel(r.quality)).joinToString(" ")
-            val n = (labelCount[base] ?: 0) + 1
-            labelCount[base] = n
+        suspend fun give(link: ReadyLink, slow: Boolean) {
+            val base = listOfNotNull(name, qualityLabel(link.quality), "(slow)".takeIf { slow }).joinToString(" ")
+            val n = synchronized(names) { ((names[base] ?: 0) + 1).also { names[base] = it } }
             val shown = if (n == 1) base else "$base $n"
-            callback(
-                newExtractorLink(name, shown, r.url, ExtractorLinkType.VIDEO) {
+            // the player begins with the highest quality, and one that cannot keep up must not be that one
+            val rank = if (slow) Qualities.Unknown.value else link.quality
+            if (link.pieces > 0 && !isCasting) {
+                val pieces = newExtractorLink(name, shown, piecesUrl(link.url), ExtractorLinkType.M3U8) {
                     this.referer = "$mainUrl/"
-                    this.quality = r.quality
+                    this.quality = rank
+                    this.headers = mapOf("User-Agent" to UA)
+                }
+                callback(WatchuuStream.wrap(pieces, patient = true))
+            }
+            // the file itself has every sound track and subtitle in it; it comes over one connection, so when a
+            // link fails the player goes to the next quality before this one
+            callback(
+                newExtractorLink(name, if (link.pieces > 0 && !isCasting) "$shown original file" else shown, link.url, ExtractorLinkType.VIDEO) {
+                    this.referer = "$mainUrl/"
+                    this.quality = if (link.pieces > 0 && !isCasting) Qualities.Unknown.value else rank
                     this.headers = mapOf("User-Agent" to UA)
                 }
             )
         }
-        Log.d(TAG, "emitted ${sortedReady.size} link(s) for $type/$id S${season}E$episode")
-        return true
+
+        // Asking for many sources at once slows all of them down on the site's server. So 4K is looked for next
+        // to the lower qualities, but within each of the two one source after the other.
+        val (top, lower) = groups.indices.partition { groups[it].first >= 1440 }
+
+        val found = coroutineScope {
+            val high = async {
+                val tried = LinkedHashSet<String>()
+                val slow = ArrayList<ReadyLink>()
+                for (gi in top) for (item in ranked(groups[gi].second, tv).take(MAX_PER_GROUP)) {
+                    if (spent() > TOP_BUDGET_MS - CHECK_MS) break
+                    // 4K that the server does not have yet and hardly anybody shares comes in bursts at best
+                    val doubtful = item.optBoolean("weak", false) ||
+                        (!item.optBoolean("cached", false) && item.optInt("seeders", 0) < 100)
+                    if (doubtful && slow.isNotEmpty()) continue
+                    val link = open(item, gi, tried, TOP_BUDGET_MS) ?: continue
+                    if (!doubtful && keepsUp(link, tv)) {
+                        give(link, slow = false)
+                        return@async 1
+                    }
+                    slow += link
+                }
+                slow.firstOrNull()?.let { give(it, slow = true) }
+                slow.size
+            }
+            val low = async {
+                val tried = LinkedHashSet<String>()
+                var count = 0
+                for (gi in lower) {
+                    if (count >= LOWER_LINKS) break
+                    for (item in ranked(groups[gi].second, tv).take(MAX_PER_GROUP)) {
+                        if (spent() > LOWER_BUDGET_MS) break
+                        // a second link is worth a short wait only
+                        if (count > 0 && (spent() > EXTRA_BUDGET_MS || !item.optBoolean("cached", false))) break
+                        val link = if (count == 0) open(item, gi, tried, LOWER_BUDGET_MS)
+                        else withTimeoutOrNull(EXTRA_BUDGET_MS - spent()) { open(item, gi, tried, EXTRA_BUDGET_MS) }
+                        give(link ?: continue, slow = false)
+                        count++
+                        break
+                    }
+                }
+                count
+            }
+            high.await() + low.await()
+        }
+        Log.d(TAG, "$found source(s) for $type/$id S${season}E$episode in ${spent()} ms")
+        return found > 0
     }
 }

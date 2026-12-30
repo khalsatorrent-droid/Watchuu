@@ -51,9 +51,10 @@ object WatchuuStream {
     private const val AHEAD_VIDEO = 6
     private const val AHEAD_SOUND = 3
     private const val AHEAD_BYTES = 48_000_000L // 4K pieces can be 20 MB each, too many would fill the memory
+    private const val AHEAD_PATIENT = 3
     private const val PART = 1_000_000L // large pieces are fetched in parts of about this size, side by side
 
-    private class Media(val url: String, val headers: Map<String, String>, val kind: String, val cap: Int) {
+    private class Media(val url: String, val headers: Map<String, String>, val kind: String, val cap: Int, val patient: Boolean) {
         @Volatile var pieces: List<Piece> = emptyList()
         /** Where each piece is in [pieces]: a playlist that is read again keeps its numbers. */
         val places = HashMap<String, Int>()
@@ -88,6 +89,8 @@ object WatchuuStream {
             .build()
     }
 
+    private val patientClient: OkHttpClient by lazy { client.newBuilder().readTimeout(40, TimeUnit.SECONDS).build() }
+
     // -------------------------------------------------------------- playlists
 
     private val SIZE = Regex("RESOLUTION=(\\d+)x(\\d+)")
@@ -98,8 +101,15 @@ object WatchuuStream {
     private val ENDING = Regex("\\.[A-Za-z0-9]{2,4}$")
     private val RANGE_ATTRIBUTE = Regex(",BYTERANGE=\"[^\"]*\"")
 
-    /** The same link, loaded ahead; the link itself when that is not possible. */
-    suspend fun wrap(link: ExtractorLink, cap: Int = if (link.quality > 0) link.quality else 1080): ExtractorLink {
+    /**
+     * The same link, loaded ahead; the link itself when that is not possible. [patient] is for servers that
+     * fetch the video themselves first: a piece may take long to begin, and asking twice only adds to their work.
+     */
+    suspend fun wrap(
+        link: ExtractorLink,
+        cap: Int = if (link.quality > 0) link.quality else 1080,
+        patient: Boolean = false,
+    ): ExtractorLink {
         if (link.type != ExtractorLinkType.M3U8 || !link.url.startsWith("http")) return link
         val port = port() ?: return link
         val headers = LinkedHashMap<String, String>()
@@ -107,7 +117,7 @@ object WatchuuStream {
             if (v.isNotBlank() && !k.equals("accept-encoding", true) && !k.equals("range", true)) headers[k] = v
         }
         if (headers.keys.none { it.equals("user-agent", true) }) headers["User-Agent"] = USER_AGENT
-        val id = register(link.url, headers, "VIDEO", cap)
+        val id = register(link.url, headers, "VIDEO", cap, patient)
         return newExtractorLink(link.source, link.name, "http://127.0.0.1:$port/p/$id.m3u8", ExtractorLinkType.M3U8) {
             this.quality = link.quality
             this.extractorData = link.extractorData
@@ -115,19 +125,19 @@ object WatchuuStream {
         }
     }
 
-    private fun register(url: String, headers: Map<String, String>, kind: String, cap: Int): Int =
-        known.getOrPut("$kind $cap $url $headers") {
+    private fun register(url: String, headers: Map<String, String>, kind: String, cap: Int, patient: Boolean): Int =
+        known.getOrPut("$kind $cap $patient $url $headers") {
             // the oldest ones belong to videos opened long ago
             if (medias.size > 800) {
                 val old = medias.keys.sorted().take(400).toSet()
                 medias.keys.removeAll(old)
                 known.values.removeAll(old)
             }
-            ids.getAndIncrement().also { medias[it] = Media(url, headers, kind, cap) }
+            ids.getAndIncrement().also { medias[it] = Media(url, headers, kind, cap, patient) }
         }
 
     private suspend fun playlist(id: Int, media: Media): String {
-        val text = piece(Piece(media.url), media.headers).toString(Charsets.UTF_8).trimStart('\uFEFF', ' ', '\r', '\n')
+        val text = piece(Piece(media.url), media.headers, media.patient).toString(Charsets.UTF_8).trimStart('\uFEFF', ' ', '\r', '\n')
         if (!text.startsWith("#EXTM3U")) throw IOException("not a playlist")
         val base = media.url.toHttpUrl()
         val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
@@ -140,7 +150,7 @@ object WatchuuStream {
      */
     private fun master(media: Media, base: HttpUrl, lines: List<String>): String {
         fun local(address: String, kind: String): String? =
-            base.resolve(address)?.let { "/p/${register(it.toString(), media.headers, kind, media.cap)}.m3u8" }
+            base.resolve(address)?.let { "/p/${register(it.toString(), media.headers, kind, media.cap, media.patient)}.m3u8" }
 
         class Choice(val line: String, val address: String) {
             val quality = SIZE.find(line)?.groupValues?.let { WatchuuLinks.qualityClass(it[1].toInt(), it[2].toInt()) } ?: 0
@@ -210,13 +220,15 @@ object WatchuuStream {
      */
     private suspend fun take(id: Int, media: Media, index: Int): ByteArray {
         val key = id to index
+        var along = false
         val wanted = synchronized(loading) {
-            val along = (index - 1) in media.asked
+            // a patient one is only read by the player: after a skip it goes on from there (0 is the header)
+            along = if (media.patient) index > 0 else (index - 1) in media.asked
             media.asked.add(index)
             var last = index
             if (along) {
                 val size = maxOf(media.largest, media.pieces[index].length, 1L)
-                val ahead = minOf((if (media.kind == "VIDEO") AHEAD_VIDEO else AHEAD_SOUND).toLong(), maxOf(1L, AHEAD_BYTES / size)).toInt()
+                val ahead = minOf((if (media.patient) AHEAD_PATIENT else if (media.kind == "VIDEO") AHEAD_VIDEO else AHEAD_SOUND).toLong(), maxOf(1L, AHEAD_BYTES / size)).toInt()
                 last = minOf(index + ahead, media.pieces.size - 1)
                 // after a skip, or a change of quality, the old ones are no longer needed
                 val old = loading.filter { (k, load) ->
@@ -228,7 +240,7 @@ object WatchuuStream {
                 if (loading[id to i]?.bytes?.isCancelled != false) {
                     loading[id to i] = Load(scope.async {
                         val started = System.currentTimeMillis()
-                        whole(media.pieces[i], media.headers, if (i == index) nowLane else aheadLane).also {
+                        whole(media.pieces[i], media.headers, if (i == index) nowLane else aheadLane, media.patient).also {
                             if (it.size > media.largest) media.largest = it.size.toLong()
                             Log.d(TAG, "$id/$i ${it.size / 1000} KB in ${System.currentTimeMillis() - started} ms${if (i == index) "" else " ahead"}")
                         }
@@ -244,20 +256,20 @@ object WatchuuStream {
             synchronized(loading) {
                 wanted.waiting--
                 // one from a jump is not kept, it would only fill the memory
-                if (wanted.waiting == 0 && loading[key] === wanted && (!ok || (index - 1) !in media.asked)) loading.remove(key)
+                if (wanted.waiting == 0 && loading[key] === wanted && (!ok || if (media.patient) !along else (index - 1) !in media.asked)) loading.remove(key)
             }
         }
     }
 
     /** Downloads [piece], in parts when it is known to be large: many servers limit each connection. */
-    private suspend fun whole(piece: Piece, headers: Map<String, String>, lane: Semaphore): ByteArray = coroutineScope {
-        if (piece.length < PART * 2) return@coroutineScope lane.withPermit { piece(piece, headers) }
+    private suspend fun whole(piece: Piece, headers: Map<String, String>, lane: Semaphore, patient: Boolean): ByteArray = coroutineScope {
+        if (piece.length < PART * 2) return@coroutineScope lane.withPermit { piece(piece, headers, patient) }
         val count = (piece.length / PART).toInt()
         val size = piece.length / count
         val parts = (0 until count).map { n ->
             val from = n * size
             val length = if (n == count - 1) piece.length - from else size
-            async { lane.withPermit { piece(Piece(piece.url, piece.offset + from, length), headers) } }
+            async { lane.withPermit { piece(Piece(piece.url, piece.offset + from, length), headers, patient) } }
         }.awaitAll()
         val out = ByteArray(piece.length.toInt())
         var at = 0
@@ -266,7 +278,7 @@ object WatchuuStream {
     }
 
     /** Downloads [piece]; a second and third connection join in when the ones before have nearly stopped. */
-    private suspend fun piece(piece: Piece, headers: Map<String, String>): ByteArray = coroutineScope {
+    private suspend fun piece(piece: Piece, headers: Map<String, String>, patient: Boolean): ByteArray = coroutineScope {
         val result = CompletableDeferred<ByteArray>()
         val received = AtomicLong(0)
         val failed = AtomicInteger(0)
@@ -277,11 +289,11 @@ object WatchuuStream {
                 while (n > 0 && failed.get() < n) {
                     delay(250)
                     val spent = System.currentTimeMillis() - started
-                    if (spent > 4_000L * n && received.get() < spent * 40) break
+                    if (!patient && spent > 4_000L * n && received.get() < spent * 40) break
                 }
                 if (n > 0) Log.d(TAG, "try ${n + 1} for a slow piece")
                 try {
-                    result.complete(download(piece, headers, received))
+                    result.complete(download(piece, headers, received, patient))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -296,12 +308,12 @@ object WatchuuStream {
         }
     }
 
-    private suspend fun download(piece: Piece, headers: Map<String, String>, received: AtomicLong): ByteArray =
+    private suspend fun download(piece: Piece, headers: Map<String, String>, received: AtomicLong, patient: Boolean): ByteArray =
         suspendCancellableCoroutine { c ->
             val request = Request.Builder().url(piece.url)
             headers.forEach { (k, v) -> request.header(k, v) }
             if (piece.length > 0) request.header("Range", "bytes=${piece.offset}-${piece.offset + piece.length - 1}")
-            val call = client.newCall(request.build())
+            val call = (if (patient) patientClient else client).newCall(request.build())
             c.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
@@ -368,7 +380,12 @@ object WatchuuStream {
                 s.soTimeout = 15_000
                 val input = s.getInputStream().bufferedReader(Charsets.ISO_8859_1)
                 val path = input.readLine()?.split(' ')?.getOrNull(1)?.substringBefore('?') ?: return
-                while (!input.readLine().isNullOrEmpty()) Unit
+                var preview = false
+                while (true) {
+                    val header = input.readLine()
+                    if (header.isNullOrEmpty()) break
+                    if (header.startsWith("user-agent: stagefright", true)) preview = true
+                }
                 val parts = path.trim('/').removeSuffix(".m3u8").split('/')
                 val id = parts.getOrNull(1)?.toIntOrNull() ?: -1
                 var type = "application/vnd.apple.mpegurl"
@@ -379,7 +396,10 @@ object WatchuuStream {
                         "s" -> medias[id]?.let { m ->
                             type = "application/octet-stream"
                             val index = parts.getOrNull(2)?.substringBefore('.')?.toIntOrNull() ?: -1
-                            if (index in m.pieces.indices) take(id, m, index) else null
+                            // the pictures for the seek bar come from all over the film, and a slow server
+                            // would fetch those instead of what is being watched
+                            if (preview && m.patient) null
+                            else if (index in m.pieces.indices) take(id, m, index) else null
                         }
                         else -> null
                     }

@@ -462,14 +462,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/M4uHD.cs3",
         "status": 1,
-        "version": 2,
+        "version": 3,
         "name": "M4uHD",
         "internalName": "M4uHD",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Movies and TV series from M4uHD (m4uhd.vip) - HD streams from the site's own player",
-        "fileSize": 66342,
+        "fileSize": 99028,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -478,7 +478,7 @@
         ],
         "iconUrl": "https://www.google.com/s2/favicons?domain=m4uhd.vip&sz=128",
         "apiVersion": 1,
-        "fileHash": "sha256-281bf18a58a2fd52f1eca81a45d35f30c13916d65eaddbeded0a2884703420e7"
+        "fileHash": "sha256-1d53a375486719f69a85e09d15f1b4fa5808b13579aa74d522fa12a57334dfc7"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MovieBoxWeb.cs3",

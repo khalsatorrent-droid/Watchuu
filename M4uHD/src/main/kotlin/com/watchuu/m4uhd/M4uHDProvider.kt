@@ -175,6 +175,7 @@ class M4uHDProvider : MainAPI() {
                 null
             }
         }.filterNotNull().filter { it.isNotBlank() }.map { abs(it) }.distinct()
+            .sortedByDescending { Abyss.isAbyss(it) } // needs no WebView, so it is ready first
 
         // One WebView at a time: several hidden pages at once are slow on TVs and phones.
         var found = false
@@ -182,6 +183,8 @@ class M4uHDProvider : MainAPI() {
             try {
                 if (URI(embed.substringBefore('?')).path.startsWith("/play/")) {
                     found = ownPlayer(embed, subtitleCallback, callback) || found
+                } else if (Abyss.isAbyss(embed)) {
+                    found = Abyss.links(embed, "$mainUrl/", name, callback) || found
                 } else {
                     loadExtractor(embed, "$mainUrl/", subtitleCallback) { found = true; callback(it) }
                 }
@@ -193,6 +196,9 @@ class M4uHDProvider : MainAPI() {
         }
         return found
     }
+
+    override fun getVideoInterceptor(extractorLink: ExtractorLink): okhttp3.Interceptor? =
+        Abyss.interceptor(extractorLink)
 
     private suspend fun ownPlayer(
         embed: String,

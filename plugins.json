@@ -253,21 +253,21 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/PopupBlocker.cs3",
         "status": 1,
-        "version": 3,
+        "version": 4,
         "name": "PopupBlocker",
         "internalName": "PopupBlocker",
         "authors": [
             "khalsatorrent-droid"
         ],
-        "description": "Closes popups opened by other extensions when they contain words you choose. Add the words in this extension's settings.",
-        "fileSize": 62883,
+        "description": "Closes donation and ad popups opened by other extensions. Works right away with prebuilt words, and you can add your own in the settings. Cloudflare checks always stay open.",
+        "fileSize": 103048,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
             "Others"
         ],
         "apiVersion": 1,
-        "fileHash": "sha256-f036151e6661b0795dbb9652ba200504320a9e5390f0ae2264ce4feecbb06448"
+        "fileHash": "sha256-0cdfc22772919d47e4801439290a0ee0f28a4e92ed4f3acf23d4f00216959ee1"
     },
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Ramenflix.cs3",

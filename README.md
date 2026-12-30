@@ -73,6 +73,7 @@ Some extensions do more than one job, so these add up to more than 28. Most are 
 
 - 🔄 **Updates come by themselves** when something is fixed.
 - ⚙️ **Some extensions have settings**, such as a sign-in or a region. Look for the gear next to the extension.
+- 🚫 **Popup Blocker** closes the donation popups other extensions open. It works as soon as it is installed; add your own words, or go back to the prebuilt ones, from its settings (the gear). Cloudflare checks always stay open.
 - 🎵 **Music extensions** appear in CloudStream like any other extension.
 
 ---

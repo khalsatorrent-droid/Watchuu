@@ -12,11 +12,15 @@ import android.view.Window
 import android.webkit.WebView
 import android.widget.EditText
 import android.widget.TextView
+import com.lagradost.cloudstream3.CommonActivity
 import org.json.JSONTokener
 import java.lang.reflect.Field
 
 /**
- * Watches every window the app opens and dismisses dialogs whose text contains a blocked keyword.
+ * Watches every window the app opens and dismisses extensions' dialogs whose text contains a blocked word.
+ *
+ * Left alone whatever the words are: Cloudflare and other human checks, windows showing a live
+ * website, CloudStream's own windows, and settings the user opened.
  *
  * Android keeps the app's windows in WindowManagerGlobal.mViews. Replacing that list with one that
  * reports additions tells us about a dialog while it is still being shown, so it can be dismissed
@@ -25,9 +29,13 @@ import java.lang.reflect.Field
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi", "SoonBlockedPrivateApi")
 object PopupWatcher {
     private const val TAG = "PopupBlocker"
+    private const val OWN_PACKAGE = "com.watchuu.popupblocker."
     private const val MAX_TEXT = 20_000
-    private const val WEB_CHECKS = 30
-    private const val WEB_CHECK_DELAY_MS = 200L
+    /** An open popup is read again every 200 ms for 6 seconds, then every second for half a minute. */
+    private const val CHECKS = 60
+    private const val FAST_CHECKS = 30
+    private const val FAST_MS = 200L
+    private const val SLOW_MS = 1_000L
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -108,12 +116,24 @@ object PopupWatcher {
 
     // ------------------------------------------------------------- inspection
 
+    /** A dialog being watched, and the extension classes that opened it. */
+    private class Popup(val dialog: Dialog, val root: View, val openers: List<String>) {
+        val opener: String get() = openers.firstOrNull().orEmpty()
+        var closed = false
+        var entry: PopupLog.Entry? = null
+    }
+
     private fun onWindowAdded(root: View) {
         try {
-            // The dialog is still inside show(). Running at the front of the queue lets show()
-            // finish first, but still comes ahead of the first frame.
+            // Still inside show(), so the call stack tells who is opening the window. Running at the
+            // front of the queue lets show() finish first, but still comes ahead of the first frame.
+            // Everything before WindowManagerGlobal is this watcher itself. A window that was already
+            // open when the watcher started has no such frame: nothing is known about its opener.
+            val frames = Throwable().stackTrace.map { it.className }
+            val shown = frames.lastIndexOf("android.view.WindowManagerGlobal")
+            val stack = if (shown < 0) emptyList() else frames.drop(shown + 1).distinct()
             val looper = Looper.myLooper() ?: return
-            Handler(looper).postAtFrontOfQueue { guard { inspectNewWindow(root) } }
+            Handler(looper).postAtFrontOfQueue { guard { inspectNewWindow(root, stack) } }
         } catch (e: Throwable) {
             Log.e(TAG, "Could not check a new window", e)
         }
@@ -127,62 +147,109 @@ object PopupWatcher {
         }
     }
 
-    private fun inspectNewWindow(root: View) {
+    private fun inspectNewWindow(root: View, stack: List<String>) {
         val dialog = dialogOf(root) ?: return // an activity, toast or menu
-        if (isProtected(root)) return
-        if (closeIfBlocked(dialog, root, textOf(root))) return
-        PopupBlockerSettings.record(textOf(root), closed = false)
-        watchForLateText(dialog, root)
-        watchWebViews(dialog, root, WEB_CHECKS)
+        val fragment = fragmentClass(root)
+        val named = listOfNotNull(fragment, dialog.javaClass.name)
+        val openers = (named + stack).filter { !isAppCode(it) }
+        if (openers.any { it.startsWith(OWN_PACKAGE) }) return
+        // Opened by CloudStream itself, and not merely while its code was running an extension's.
+        if (openers.isEmpty() && (fragment != null || stack.any { it.startsWith("com.lagradost.") })) return
+        // An extension's settings, opened with the gear on the Extensions screen.
+        if (stack.any { it.startsWith("com.lagradost.cloudstream3.ui.settings.") }) return
+
+        val popup = Popup(dialog, root, openers)
+        if (check(popup, textOf(root))) return
+        popup.entry = PopupLog.add(textOf(root), popup.opener, if (isSolver(popup, "")) PopupLog.State.PROTECTED else PopupLog.State.SHOWN)
+        watchForLateText(popup)
+        checkAgain(popup, CHECKS)
     }
 
     /** Some popups open empty and fill in their text once it has downloaded. */
-    private fun watchForLateText(dialog: Dialog, root: View) {
-        root.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
-            private var closed = false
-
-            override fun onGlobalLayout() {
-                if (closed || watched == null) return
-                guard { closed = closeIfBlocked(dialog, root, textOf(root)) }
-            }
+    private fun watchForLateText(popup: Popup) {
+        popup.root.viewTreeObserver.addOnGlobalLayoutListener(ViewTreeObserver.OnGlobalLayoutListener {
+            if (!popup.closed && watched != null) guard { check(popup, textOf(popup.root)) }
         })
     }
 
-    /** Text inside a web page is not in the view tree, so ask the page for it while it loads. */
-    private fun watchWebViews(dialog: Dialog, root: View, checksLeft: Int) {
-        if (checksLeft <= 0 || watched == null || !dialog.isShowing) return
+    /**
+     * New text of the same size causes no layout, and text inside a web page is not in the view tree
+     * (the page has to be asked for it), so an open popup is also read again on a timer.
+     */
+    private fun checkAgain(popup: Popup, checksLeft: Int) {
+        if (checksLeft <= 0 || watched == null || popup.closed || !popup.dialog.isShowing) return
+        if (check(popup, textOf(popup.root))) return
         if (!PopupBlockerSettings.activeRules().isEmpty) {
-            webViewsIn(root).filter { it.settings.javaScriptEnabled }.forEach { web ->
+            webViewsIn(popup.root).filter { it.settings.javaScriptEnabled && !isLiveSite(it) }.forEach { web ->
                 web.evaluateJavascript("(document.body ? document.body.innerText : '')") { json ->
                     guard {
                         val text = JSONTokener(json ?: "\"\"").nextValue() as? String
-                        if (!text.isNullOrBlank()) closeIfBlocked(dialog, root, text)
+                        // the page may have become a real website in the meantime
+                        if (!text.isNullOrBlank() && !isLiveSite(web)) check(popup, text)
                     }
                 }
             }
         }
-        root.postDelayed({ guard { watchWebViews(dialog, root, checksLeft - 1) } }, WEB_CHECK_DELAY_MS)
+        popup.root.postDelayed({ guard { checkAgain(popup, checksLeft - 1) } }, if (checksLeft > CHECKS - FAST_CHECKS) FAST_MS else SLOW_MS)
     }
 
-    private fun closeIfBlocked(dialog: Dialog, root: View, text: String): Boolean {
-        val rules = PopupBlockerSettings.activeRules()
-        val keyword = KeywordMatcher.firstMatch(text, rules) ?: return false
-        if (!dialog.isShowing) return true
-        root.alpha = 0f
-        dialog.dismiss()
-        PopupBlockerSettings.record(text, closed = true)
-        Log.i(TAG, "Closed a popup containing \"$keyword\"")
+    /** Closes the popup if a blocked word is in [text] and nothing protects it. */
+    private fun check(popup: Popup, text: String): Boolean {
+        if (popup.closed) return true
+        val word = KeywordMatcher.blockedBy(text, PopupBlockerSettings.activeRules())
+        popup.entry?.let { PopupLog.improve(it, text) }
+        if (word == null) return false
+        if (isSolver(popup, text)) {
+            popup.entry?.state = PopupLog.State.PROTECTED
+            return false
+        }
+        if (!popup.dialog.isShowing) return true
+        popup.root.alpha = 0f
+        popup.dialog.dismiss()
+        popup.closed = true
+        popup.entry?.let { PopupLog.remove(it) }
+        PopupLog.add(text, popup.opener, PopupLog.State.CLOSED, word)
+        Log.i(TAG, "Closed a popup of ${popup.opener} containing \"$word\"")
         return true
+    }
+
+    /** Human checks (Cloudflare and the like) must stay open, and so must any window with a live website in it. */
+    private fun isSolver(popup: Popup, text: String): Boolean =
+        popup.openers.any { Prebuilt.isSolverCode(it) } ||
+            KeywordMatcher.find(text, Prebuilt.SOLVER_TEXT) != null ||
+            KeywordMatcher.find(textOf(popup.root), Prebuilt.SOLVER_TEXT) != null ||
+            webViewsIn(popup.root).any { isLiveSite(it) }
+
+    /** True for a page from the internet; false for one the extension wrote itself. */
+    private fun isLiveSite(web: WebView): Boolean {
+        val url = web.url ?: return false
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+        val host = android.net.Uri.parse(url).host.orEmpty()
+        return host.contains('.') && !host.endsWith(".local") && !host.endsWith(".invalid")
     }
 
     // ---------------------------------------------------------------- helpers
 
-    /** Never close our own settings, or CloudStream's page for an extension (needed to reach them). */
-    private fun isProtected(root: View): Boolean {
-        if (root.findViewWithTag<View>(PopupBlockerSettings.OWN_DIALOG_TAG) != null) return true
+    private val appLoader: ClassLoader? = CommonActivity::class.java.classLoader
+
+    /** True for classes of Android or CloudStream; an extension's classes are unknown to the app's loader. */
+    private fun isAppCode(className: String): Boolean = className.startsWith("\$Proxy") || try {
+        Class.forName(className, false, appLoader)
+        true
+    } catch (_: ClassNotFoundException) {
+        false
+    } catch (_: Throwable) {
+        true
+    }
+
+    /** The class of the DialogFragment behind a window. Android shows those later, so the stack doesn't have it. */
+    private fun fragmentClass(root: View): String? {
         val ctx = root.context
-        val id = ctx.resources.getIdentifier("plugin_votes", "id", ctx.applicationContext.packageName)
-        return id != 0 && root.findViewById<View>(id) != null
+        val id = ctx.resources.getIdentifier("fragment_container_view_tag", "id", ctx.applicationContext.packageName)
+        if (id == 0) return null
+        fun find(v: View): Any? = v.getTag(id)
+            ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { i -> g.getChildAt(i)?.let(::find) } }
+        return find(root)?.javaClass?.name
     }
 
     private fun textOf(root: View): String {

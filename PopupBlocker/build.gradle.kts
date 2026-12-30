@@ -1,8 +1,8 @@
-version = 3
+version = 4
 
 cloudstream {
     language = "en"
-    description = "Closes popups opened by other extensions when they contain words you choose. Add the words in this extension's settings."
+    description = "Closes donation and ad popups opened by other extensions. Works right away with prebuilt words, and you can add your own in the settings. Cloudflare checks always stay open."
     authors = listOf("khalsatorrent-droid")
 
     status = 1

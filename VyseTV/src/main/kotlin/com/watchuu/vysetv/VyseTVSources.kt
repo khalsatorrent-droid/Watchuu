@@ -65,6 +65,8 @@ class VyseTVSources(
         private const val VIDPRIME = "https://vidprime.top"
         private const val VIDVAULT = "https://vidvault.to"
         private const val HDHUB = "https://hdhub.thevolecitor.qzz.io"
+        private const val MOVENERDS = "https://api.movenerds.space"
+        private const val MOVENERDS_SITE = "https://movenerds.space"
         private const val NOVUS = "https://novuscloud.buzz"
         private const val MEGAPLAY = "https://megaplay.buzz"
         private const val ANIMEGG = "https://www.animegg.org"
@@ -97,6 +99,7 @@ class VyseTVSources(
                 async { server("VidPrime") { vidprime(t) } },
                 async { server("Sadie") { sadie(t) } },
                 async { server("HdHub") { hdhub(t) } },
+                async { server("MovieNerds", 35_000L) { movenerds(t) } },
             )
             if (t.anime) jobs += async { server("Anime", 45_000L) { anime(t) } }
             // The player waits for the whole list, so one stuck server must not decide when it starts
@@ -292,6 +295,34 @@ class VyseTVSources(
                 val hindi = if (s.str("description").contains("Hindi", true)) " Hindi" else ""
                 link("HdHub$hindi", url, type, h, quality(s.str("name")))
             }
+    }
+
+    /** movenerds.space: one call lists every server it found (CineJoy, VidRock, VidNest, VidZee...). */
+    private suspend fun movenerds(t: Title) {
+        val h = mapOf("Accept" to "application/json", "Referer" to "$MOVENERDS_SITE/", "Origin" to MOVENERDS_SITE, "User-Agent" to UA)
+        val at = if (t.isMovie) "tmdbId=${t.tmdb}&type=movie" else "tmdbId=${t.tmdb}&type=tv&season=${t.season}&episode=${t.episode}"
+        val j = json("$MOVENERDS/api/stream?$at", h, 30L)
+        for (x in j.optJSONArray("subtitles").items().take(40)) {
+            val label = x.str("label").ifBlank { x.str("language") }
+            val lang = x.str("language")
+            if (!label.startsWith("English", true) && !lang.startsWith("en", true)) continue
+            sub(label, x.str("url"), h)
+        }
+        for (s in j.optJSONArray("primarySources").items().take(8)) {
+            val url = s.str("url")
+            if (!url.startsWith("http")) continue
+            val up = HashMap<String, String>()
+            s.optJSONObject("headers")?.let { hh -> for (k in hh.keys()) hh.str(k).takeIf { it.isNotBlank() }?.let { up[k] = it } }
+            val send = if (url.contains("/api/proxy/") || up.isEmpty()) h else h + up
+            val type = when (s.str("type")) {
+                "hls" -> ExtractorLinkType.M3U8
+                "dash" -> ExtractorLinkType.DASH
+                else -> ExtractorLinkType.VIDEO
+            }
+            val q = if (s.optBoolean("is4K")) 2160 else quality(s.str("quality"))
+            val name = s.str("providerName").ifBlank { s.str("name") }.replace(Regex("\\s*\\([^)]*\\)"), "").trim().take(28).ifBlank { "MovieNerds" }
+            link("MovieNerds $name", url, type, send, q)
+        }
     }
 
     // ------------------------------------------------------------------- anime

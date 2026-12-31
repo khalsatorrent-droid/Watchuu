@@ -613,5 +613,25 @@
         "iconUrl": "https://www.google.com/s2/favicons?domain=themoviedb.org&sz=%size%",
         "apiVersion": 1,
         "fileHash": "sha256-ac93905d23d2ae927867fd316d97d33cd24643ee2ccdf8462c9b7a33278164c3"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/DramaMango.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "DramaMango",
+        "internalName": "DramaMango",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Short dramas from DramaMango (dramamango.com) - full catalogue by trope, search, every episode free",
+        "fileSize": 88570,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "AsianDrama"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=dramamango.com&sz=128",
+        "apiVersion": 1,
+        "fileHash": "sha256-720d4378f5594401c1f7b2ab5e72dbac31c2a659fcef01bb93792a273eeda6bc"
     }
 ]

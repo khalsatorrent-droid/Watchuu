@@ -590,5 +590,28 @@
         "iconUrl": "https://www.google.com/s2/favicons?domain=media.tung.download&sz=%size%",
         "apiVersion": 1,
         "fileHash": "sha256-c4eab6f063db81d4674f2d6c25f079bbca248af078a4664646dfd944f4cc64e4"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/VyseTV.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "VyseTV",
+        "internalName": "VyseTV",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies, TV shows and anime from VyseTV's servers - up to 4K, anime in sub and dub",
+        "fileSize": 145476,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime",
+            "AnimeMovie"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=themoviedb.org&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-011be085ddb860eea4a30cf86209b6d52bfdca75592c3ea76f8ee190f80e158b"
     }
 ]

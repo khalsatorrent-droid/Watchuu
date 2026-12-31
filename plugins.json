@@ -654,5 +654,27 @@
         "iconUrl": "https://www.google.com/s2/favicons?domain=apexmovies.net&sz=%size%",
         "apiVersion": 1,
         "fileHash": "sha256-ae6fb81112af3a31e9c53ee3a3b4b1b073bcd28bbb6dd2af5cb0f59a5f99f892"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Bingeflix.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "Bingeflix",
+        "internalName": "Bingeflix",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies, TV shows and anime from Bingeflix (bingeflix.tv) - trending, Netflix, Prime Video and Disney+ rows",
+        "fileSize": 120588,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=bingeflix.tv&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-87be9ca62abc8922366b0ecac7768a142d3ad0a8011bd011c05fbc5886379a0d"
     }
 ]

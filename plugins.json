@@ -633,5 +633,26 @@
         "iconUrl": "https://www.google.com/s2/favicons?domain=dramamango.com&sz=128",
         "apiVersion": 1,
         "fileHash": "sha256-720d4378f5594401c1f7b2ab5e72dbac31c2a659fcef01bb93792a273eeda6bc"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/ApexMovies.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "ApexMovies",
+        "internalName": "ApexMovies",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV shows from ApexMovies (apexmovies.net) - latest releases, genres and search",
+        "fileSize": 119771,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "iconUrl": "https://www.google.com/s2/favicons?domain=apexmovies.net&sz=%size%",
+        "apiVersion": 1,
+        "fileHash": "sha256-ae6fb81112af3a31e9c53ee3a3b4b1b073bcd28bbb6dd2af5cb0f59a5f99f892"
     }
 ]

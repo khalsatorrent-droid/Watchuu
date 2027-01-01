@@ -20,6 +20,12 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.net.URI
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Atlantic - TMDB catalogue, played through the app's own resolvers.
@@ -275,7 +281,12 @@ class AtlanticProvider : MainAPI() {
             val hls = type.equals("hls", true) || url.contains(".m3u8", true)
             // every quality is a choice of its own; 4K never starts by itself, few connections keep up with it.
             // A device being cast to cannot reach the loader on this one, so it gets the address itself.
-            val sizes = if (hls && quality == Qualities.Unknown.value && !isCasting) ladder(url, h + ("Referer" to ref)) else emptyList()
+            val listed = if (hls && quality == Qualities.Unknown.value) ladder(url, h + ("Referer" to ref)) else null
+            if (listed != null && listed.isEmpty()) {
+                Log.w(TAG, "$display: left out, the key the site hands out does not open any of its qualities")
+                return
+            }
+            val sizes = if (isCasting) emptyList() else listed.orEmpty()
             for (height in sizes) {
                 val large = height > Qualities.P1080.value
                 val link = newExtractorLink(name, if (large) "$display ${if (height >= 2160) "4K" else "${height}p"}" else display, url, ExtractorLinkType.M3U8) {
@@ -327,13 +338,46 @@ class AtlanticProvider : MainAPI() {
         }
     }
 
-    /** The qualities listed in the playlist at [url]; nothing when it does not list any. */
-    private suspend fun ladder(url: String, headers: Map<String, String>): List<Int> = runCatching {
-        Regex("#EXT-X-STREAM-INF:[^\\r\\n]*RESOLUTION=(\\d+)x(\\d+)").findAll(app.get(url, headers = headers, timeout = 10L).text)
-            .map { WatchuuLinks.qualityClass(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
-            .distinct().sortedDescending().toList()
+    /** The qualities in the playlist at [url] that can be played; null when it does not list any. */
+    private suspend fun ladder(url: String, headers: Map<String, String>): List<Int>? = runCatching {
+        val text = app.get(url, headers = headers, timeout = 10L).text
+        val listed = Regex("#EXT-X-STREAM-INF:[^\\r\\n]*RESOLUTION=(\\d+)x(\\d+)[^\\r\\n]*[\\r\\n]+([^#\\s]\\S*)").findAll(text)
+            .map { WatchuuLinks.qualityClass(it.groupValues[1].toInt(), it.groupValues[2].toInt()) to URI(url).resolve(it.groupValues[3]).toString() }
+            .toList()
+        if (listed.isEmpty()) return@runCatching null
+        coroutineScope { listed.map { (height, address) -> async(Dispatchers.IO) { height to opens(address, headers) } }.awaitAll() }
             .also { Log.d(TAG, "sizes: $it") }
-    }.onFailure { Log.d(TAG, "sizes: $it") }.getOrDefault(emptyList())
+            // one size can be listed twice and the player may take either, so both have to open
+            .groupBy({ it.first }, { it.second }).filterValues { all -> all.all { it } }
+            .keys.sortedDescending()
+    }.onFailure { Log.d(TAG, "sizes: $it") }.getOrNull()
+
+    /**
+     * Whether the key a quality is handed out with opens its video. Aphrodite stores the wrong key for many
+     * files (often for the 4K copy only), and such a link only ever ends in a decryption error.
+     * False only when that is certain; anything that cannot be checked counts as playable.
+     */
+    private suspend fun opens(url: String, headers: Map<String, String>): Boolean = withTimeoutOrNull(12_000L) {
+        runCatching {
+            val text = app.get(url, headers = headers, timeout = 10L).text
+            val key = Regex("#EXT-X-KEY:METHOD=AES-128,[^\\r\\n]*").find(text)?.value ?: return@runCatching true
+            val keyUrl = Regex("URI=\"([^\"]+)\"").find(key)?.groupValues?.get(1) ?: return@runCatching true
+            val iv = Regex("IV=0[xX]([0-9a-fA-F]{32})").find(key)?.groupValues?.get(1) ?: return@runCatching true
+            val map = Regex("#EXT-X-MAP:[^\\r\\n]*URI=\"([^\"]+)\"").find(text)?.groupValues?.get(1) ?: return@runCatching true
+            suspend fun bytes(address: String): ByteArray? =
+                app.get(URI(url).resolve(address).toString(), headers = headers, timeout = 10L).takeIf { it.code == 200 }?.body?.bytes()
+            val secret = bytes(keyUrl)?.takeIf { it.size == 16 } ?: return@runCatching true
+            val data = bytes(map)?.takeIf { it.size >= 16 && it.size % 16 == 0 } ?: return@runCatching true
+            val start = Cipher.getInstance("AES/CBC/NoPadding").apply {
+                init(
+                    Cipher.DECRYPT_MODE, SecretKeySpec(secret, "AES"),
+                    IvParameterSpec(ByteArray(16) { iv.substring(it * 2, it * 2 + 2).toInt(16).toByte() }),
+                )
+            }.doFinal(data, 0, 16)
+            // the header of an mp4 starts with one of these boxes
+            String(start, 4, 4, Charsets.ISO_8859_1) in setOf("ftyp", "styp", "moov", "free", "skip")
+        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(true)
+    } ?: true
 
     /** "1080p" -> 1080, "4K" -> 2160; anything else is left for the player to work out */
     private fun qualityOf(text: String): Int {

@@ -130,7 +130,9 @@ object AtlanticAphrodite {
                 return handshake(attempt + 1)
             }
             lastError = "handshake refused: ${code.ifBlank { r.body.take(80) }}"
-            return null
+            Log.w(TAG, "$lastError (attempt ${attempt + 1}, token ${if (token.isEmpty()) "missing" else "sent"})")
+            // now and then a fresh challenge is turned down and the next one is taken, so ask once more
+            return if (attempt < 1) handshake(attempt + 1) else null
         }
         if (r.code != 200) { lastError = "handshake http ${r.code}"; return null }
         val d = JSONObject(r.body).optString("d")

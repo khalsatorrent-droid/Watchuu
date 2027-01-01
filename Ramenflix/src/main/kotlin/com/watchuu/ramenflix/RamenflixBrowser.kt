@@ -399,7 +399,6 @@ object RamenflixBrowser {
             try { wv.stopLoading(); wv.destroy() } catch (_: Throwable) {}
             try { if (dialog.isShowing) dialog.dismiss() } catch (_: Throwable) {}
             done.complete(success)
-            RamenflixSettings.toast(if (success) "Ramenflix: Cloudflare passed" else "Ramenflix: challenge not passed")
         }
 
         wv.webChromeClient = WebChromeClient()

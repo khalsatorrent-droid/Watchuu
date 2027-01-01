@@ -262,7 +262,8 @@ object WatchuuCf {
     fun isTv(ctx: Context): Boolean = try {
         val ui = ctx.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
         ui?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
-            ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+            ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            !ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) // boxes that do not call themselves a TV
     } catch (_: Throwable) {
         false
     }

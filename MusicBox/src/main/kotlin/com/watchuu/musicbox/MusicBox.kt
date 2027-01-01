@@ -42,7 +42,7 @@ class MusicBoxPlugin : Plugin() {
         Creds.init(context)
         com.watchuu.musicbox.core.LocalStream.spoolDir = context.cacheDir
         com.watchuu.musicbox.core.LocalStream.log = { Diag.log("stream", it) }
-        Diag.log("plugin", "load, version 85")
+        Diag.log("plugin", "load, version 86")
         registerMainAPI(MusicBoxProvider())
         openSettings = { ctx -> SettingsScreen.show(ctx) }
     }

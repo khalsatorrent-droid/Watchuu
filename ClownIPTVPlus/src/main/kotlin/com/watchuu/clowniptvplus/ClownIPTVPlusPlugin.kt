@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.SharedPreferences
 import android.widget.Button
-import android.widget.Toast
 import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
 import com.lagradost.cloudstream3.plugins.Plugin
@@ -48,12 +47,6 @@ class ClownIPTVPlusPlugin : Plugin() {
                     .putString(ClownIPTVPlusProvider.KEY_COUNTRIES, value)
                     .putBoolean(ClownIPTVPlusProvider.KEY_ADULT, adult)
                     .apply()
-                val msg = when {
-                    newSet.isEmpty() -> "All countries shown. Reload the home page."
-                    newSet.size == 1 -> "${newSet.first()} selected. Reload the home page."
-                    else -> "${newSet.size} countries selected. Reload the home page."
-                }
-                CommonActivity.showToast(msg, Toast.LENGTH_LONG)
             }
             .setNegativeButton("Cancel", null)
             .setNeutralButton(adultLabel(), null)

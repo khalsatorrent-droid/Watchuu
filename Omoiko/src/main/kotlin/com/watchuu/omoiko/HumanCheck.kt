@@ -82,8 +82,8 @@ object HumanCheck {
                 r == null || (r.isForMainFrame && r.url.host != "omoiko.com") || r.url.scheme?.startsWith("http") != true
         }
         val box = FrameLayout(c)
-        val high = (c.resources.displayMetrics.heightPixels * 0.6).toInt()
-        box.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, high))
+        val high = (c.resources.displayMetrics.heightPixels * (if (com.watchuu.common.WatchuuCf.isTv(c)) 0.52 else 0.6)).toInt()
+        box.addView(com.watchuu.common.WatchuuRemote.page(web), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, high))
         web.loadUrl(PAGE)
         AlertDialog.Builder(c)
             .setTitle("Omoiko: complete the check if one shows, then Done")
@@ -91,7 +91,7 @@ object HumanCheck {
             .setPositiveButton("Done", null)
             .setOnDismissListener {
                 CookieManager.getInstance().flush()
-                box.removeView(web)
+                com.watchuu.common.WatchuuRemote.detach(web)
                 web.stopLoading()
                 web.destroy()
                 onClose()

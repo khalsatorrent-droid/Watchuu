@@ -32,6 +32,7 @@ object WebAuth {
      * its content, so a WebView sized by weight (height 0) collapsed to nothing and the verification
      * page never appeared.
      */
+    // (used with weight 1, so the page gives way when the window is lower than that, as on a TV)
     private fun pageHeight(context: Context): Int {
         val m = context.resources.displayMetrics
         return minOf((460 * m.density).toInt(), (m.heightPixels * 0.62f).toInt())
@@ -78,7 +79,7 @@ object WebAuth {
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, pageHeight(context)))
+            addView(com.watchuu.common.WatchuuRemote.page(web), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, pageHeight(context), 1f))
         }
         var finished = false
         val dialog = AlertDialog.Builder(context)
@@ -140,7 +141,7 @@ object WebAuth {
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, pageHeight(context)))
+            addView(com.watchuu.common.WatchuuRemote.page(web), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, pageHeight(context), 1f))
         }
         var finished = false
         val dialog = AlertDialog.Builder(context)

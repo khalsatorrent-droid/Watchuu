@@ -61,8 +61,8 @@ object HumanCheck {
                 r == null || r.isForMainFrame || r.url.scheme?.startsWith("http") != true
         }
         val box = FrameLayout(c)
-        val high = (c.resources.displayMetrics.heightPixels * 0.6).toInt()
-        box.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, high))
+        val high = (c.resources.displayMetrics.heightPixels * (if (com.watchuu.common.WatchuuCf.isTv(c)) 0.52 else 0.6)).toInt()
+        box.addView(com.watchuu.common.WatchuuRemote.page(web), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, high))
         PagePlayer.frame(web, server.second, referer)
 
         AlertDialog.Builder(c)
@@ -76,7 +76,7 @@ object HumanCheck {
             .setNeutralButton("Reload", null)
             .setNegativeButton("Back") { _, _ -> show(c, servers, referer) }
             .setOnDismissListener {
-                box.removeView(web)
+                com.watchuu.common.WatchuuRemote.detach(web)
                 web.stopLoading()
                 web.destroy()
             }

@@ -17,7 +17,6 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import com.lagradost.cloudstream3.CommonActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -87,15 +86,6 @@ object RamenflixSettings {
 
     fun currentActivity(ctx: Context? = null): Activity? =
         (ctx as? Activity) ?: try { CommonActivity.activity } catch (_: Throwable) { null }
-
-    fun toast(message: String) {
-        scope.launch(Dispatchers.Main) {
-            try {
-                CommonActivity.showToast(message, Toast.LENGTH_LONG)
-            } catch (_: Throwable) {
-            }
-        }
-    }
 
     private fun dp(ctx: Context, v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
 
@@ -170,12 +160,10 @@ object RamenflixSettings {
                 val ok = RamenflixBrowser.solveInteractive(act)
                 withContext(Dispatchers.Main) {
                     refreshStatus()
-                    Toast.makeText(act, if (ok) "Cloudflare passed" else "Not solved", Toast.LENGTH_SHORT).show()
                 }
             }
         })
         root.addView(button("Test connection") {
-            Toast.makeText(act, "Testing...", Toast.LENGTH_SHORT).show()
             scope.launch {
                 val msg = RamenflixBrowser.test()
                 withContext(Dispatchers.Main) {
@@ -190,7 +178,6 @@ object RamenflixSettings {
                 RamenflixBrowser.reset(clearCookies = true)
                 withContext(Dispatchers.Main) {
                     refreshStatus()
-                    Toast.makeText(act, "Cookies cleared", Toast.LENGTH_SHORT).show()
                 }
             }
         })
@@ -257,7 +244,6 @@ object RamenflixSettings {
                 timeoutSec = etTimeout.text.toString().toIntOrNull() ?: 35
                 customUa = etUa.text.toString()
                 manualCookie = etCookie.text.toString()
-                Toast.makeText(act, "Saved", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Close", null)
             .show()

@@ -7,12 +7,8 @@ import com.lagradost.cloudstream3.utils.*
 /**
  * Clown IPTV playlist with a country / region filter.
  *
- * Design:
- *   - [mainPage]    → ALL rows always listed (bridge discovers every row)
- *   - [getMainPage] → returns channels only for rows that match the selected countries;
- *                     returns empty for non-matching rows — so the bridge catalog only
- *                     contains channels from the selected countries
- *   - [search]      → filtered by selected countries
+ * Design: [mainPage], [getMainPage] and [search] all go by the same selection, so a country that was not
+ * selected is not mentioned anywhere.
  *
  * "All countries" (empty selection) = every row returns its full channel list.
  */
@@ -51,30 +47,25 @@ class ClownIPTVPlusProvider(private val prefs: SharedPreferences?) : MainAPI() {
 
     // ---- home page
 
-    /**
-     * Always exposes every row so the bridge discovers them all.
-     * The country filter is enforced inside [getMainPage]: non-matching rows return empty,
-     * so the bridge only indexes channels for the selected countries.
-     */
+    /** Whether the row (country) [name] is to be shown at all. */
+    private fun shown(name: String, countries: Set<String>, adult: Boolean): Boolean =
+        (countries.isEmpty() || name in countries) && (name != ADULT_ROW || adult)
+
+    /** Only the selected rows; read again each time, so a changed selection counts at once. */
     override val mainPage: List<MainPageData>
-        get() = mainPageOf(*CountryData.ROW_ORDER.map { it to it }.toTypedArray())
-
-    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
-        val data = request.data
-        val countries = selectedCountries()   // empty = all countries
-        val adult = showAdult()
-
-        // Adult row: skip when NSFW is off
-        if (data == ADULT_ROW && !adult) {
-            return newHomePageResponse(HomePageList(request.name, emptyList(), isHorizontalImages = true), hasNext = false)
+        get() {
+            val countries = selectedCountries()
+            val adult = showAdult()
+            val known = rows // once the playlist is in, countries without a channel in it are left out too
+            return mainPageOf(*CountryData.ROW_ORDER
+                .filter { shown(it, countries, adult) && (known.isEmpty() || !known[it].isNullOrEmpty()) }
+                .map { it to it }.toTypedArray())
         }
 
-        // Country filter: return empty for rows outside the selection.
-        // This applies to both the CloudStream home UI and the bridge catalog — only the
-        // selected countries' channels will appear in "All TV channels".
-        val allowed = countries.isEmpty() || data in countries
-        val list = if (allowed) catalog()[data].orEmpty() else emptyList()
-
+    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        val list = if (shown(request.data, selectedCountries(), showAdult())) catalog()[request.data].orEmpty() else emptyList()
+        // no channels: no row, rather than a blank one with the country's name
+        if (list.isEmpty()) return newHomePageResponse(emptyList(), hasNext = false)
         return newHomePageResponse(
             HomePageList(request.name, list.map { it.toSearchResult() }, isHorizontalImages = true),
             hasNext = false

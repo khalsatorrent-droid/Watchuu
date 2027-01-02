@@ -1,744 +1,702 @@
 [
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Atlantic.cs3",
-        "status": 1,
-        "version": 14,
-        "name": "Atlantic",
-        "internalName": "Atlantic",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Atlantic - films and series from TMDB, played through Atlantic's own source resolvers. Works out of the box; the resolver library is downloaded the first time something is played.",
-        "fileSize": 138236,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=atlantic.bz&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-3c831ed1c61414fd02e4addd4dbb2cbd0159e02fd47dcd821aea2386867cd332"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/CineTV.cs3",
-        "status": 1,
-        "version": 6,
-        "name": "CineTV",
-        "internalName": "CineTV",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies, TV shows, anime and Korean/Thai dramas from CineTV - full catalogue, search and every stream (including premium) ad-free and unlocked",
-        "fileSize": 90645,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "hi",
-        "tvTypes": [
-            "Movie",
-            "TvSeries"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=filmin.ajfysu.com&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-7e8234eef539b86111dbcbef1030a4b5f01d8ca45df319293bc3726d7d616407"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/ClownIPTVPlus.cs3",
-        "status": 1,
-        "version": 7,
-        "name": "ClownIPTVPlus",
-        "internalName": "ClownIPTVPlus",
-        "authors": [
-            "NivinCNC"
-        ],
-        "description": "Clown IPTV playlist with a country / region filter and an NSFW toggle (settings gear)",
-        "fileSize": 93642,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Live"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=sxcce.dpdns.org&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-42ecac237ddd11c233f683db38d4ce875b220737f63d97fcee87d2cc33fe4b67"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Cyneva.cs3",
-        "status": 1,
-        "version": 5,
-        "name": "Cyneva",
-        "internalName": "Cyneva",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies, TV shows and anime from Cyneva - TMDB catalogue, search, every HLS provider the site resolves, with subtitles",
-        "fileSize": 74489,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=cyneva.space&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-63367bc5a93eb9ca197ba3c437fd388edc334381c0550b4476eb36bdcb65e436"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Dashreels.cs3",
-        "status": 1,
-        "version": 22,
-        "name": "Dashreels",
-        "internalName": "Dashreels",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Short-form vertical drama episodes from Dashreels (dashtoon.ai) - Hindi & English shows, free and premium",
-        "fileSize": 94274,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "hi",
-        "tvTypes": [
-            "AsianDrama"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=dashreels.com&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-a03228507594b9fffde84dab3386274a4187dace6dae2fddb3b2deb6b943dbc0"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/HotPlot.cs3",
-        "status": 1,
-        "version": 6,
-        "name": "HotPlot",
-        "internalName": "HotPlot",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Short dramas from HotPlot - full catalogue, search, every episode unlocked (automatic anonymous account) and multi-language subtitles",
-        "fileSize": 76746,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "TvSeries"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=hotplot.ai&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-071f41a1e6098fe2d7c40cb68563f87711d6588cdf5011446fbb88235f4c642c"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Jhoomo.cs3",
-        "status": 1,
-        "version": 3,
-        "name": "Jhoomo",
-        "internalName": "Jhoomo",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "JioSaavn only: search songs, albums and artists, and play them at the bitrate you choose (settings gear)",
-        "fileSize": 94574,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Music",
-            "Others"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=jiosaavn.com&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-75ee73c4a1107bef4cd6bf4aca9cde85a766c00f77a7750564bf898ce88d2a28"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/KiligDrama.cs3",
-        "status": 1,
-        "version": 13,
-        "name": "KiligDrama",
-        "internalName": "KiligDrama",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Vertical short dramas from KiligDrama (kiligdrama.com) - ReelShort, DramaBox, ShortMax, GoodShort and more, free in HD",
-        "fileSize": 148557,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "AsianDrama"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=kiligdrama.com&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-c45993b79efa715b4dc8c867aa138069addc4899dd614053b3a979b6540a1611"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MovieNerds.cs3",
-        "status": 1,
-        "version": 13,
-        "name": "MovieNerds",
-        "internalName": "MovieNerds",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies and TV shows from movienerds.site - TMDB catalogue with HLS streams and subtitles",
-        "fileSize": 103030,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime"
-        ],
-        "iconUrl": "https://movienerds.site/favicon.ico",
-        "apiVersion": 1,
-        "fileHash": "sha256-9f644ebc4fd7d5dc2c7e8baed025f97fea0cb2e47cb9db9ed67f3afa2ddf2003"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MusicBox.cs3",
-        "status": 1,
-        "version": 86,
-        "name": "MusicBox",
-        "internalName": "MusicBox",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Music – multi-provider (JioSaavn, Deezer, TIDAL, Qobuz, Amazon, Apple Music, SoundCloud, YouTube Music, Beatport, Jellyfin; Spotify, Melon, Genie and Bugs catalogues) with ZARZ signed-session playback and in-app authorization",
-        "fileSize": 320833,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Music",
-            "Others"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=jiosaavn.com&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-89e3230ffa7d9583c0e33292a268ffc3387c67e3cbd0c70bfe0cbef903ed729c"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/NartoDrama.cs3",
-        "status": 1,
-        "version": 11,
-        "name": "NartoDrama",
-        "internalName": "NartoDrama",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Short dramas, movies and anime from Narto Drama (narto-drama.com) - DramaBox, ReelShort, ShortMax and 50+ providers",
-        "fileSize": 148482,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "AsianDrama",
-            "TvSeries",
-            "Movie",
-            "Anime"
-        ],
-        "iconUrl": "https://narto-drama.com/favicon.ico",
-        "apiVersion": 1,
-        "fileHash": "sha256-cd19ed620a650e2e0b85329e7bb4b7ba0162930e9926936204defef5c48b1a78"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Pahenime.cs3",
-        "status": 1,
-        "version": 10,
-        "name": "Pahenime",
-        "internalName": "Pahenime",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Anime from Pahenime - catalogue, search, series details and every episode/quality, with the site's image-wrapped HLS decoded through a localhost proxy",
-        "fileSize": 120475,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Anime"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=pahenime.com&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-2a43ca7ad0d7ea85c3ea8e60e52821f9261c5d9eb564ee2643feaa8a8270599c"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/PopupBlocker.cs3",
-        "status": 1,
-        "version": 4,
-        "name": "PopupBlocker",
-        "internalName": "PopupBlocker",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Closes donation and ad popups opened by other extensions. Works right away with prebuilt words, and you can add your own in the settings. Cloudflare checks always stay open.",
-        "fileSize": 103048,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Others"
-        ],
-        "apiVersion": 1,
-        "fileHash": "sha256-0cdfc22772919d47e4801439290a0ee0f28a4e92ed4f3acf23d4f00216959ee1"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Ramenflix.cs3",
-        "status": 1,
-        "version": 7,
-        "name": "Ramenflix",
-        "internalName": "Ramenflix",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Anime from Ramenflix (ramenflix.com) - home rows, paged genres, search, series details and every sub/dub episode, with MegaPlay HLS streams and subtitles, plus a Cloudflare solver",
-        "fileSize": 126863,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Anime",
-            "NSFW"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=ramenflix.com&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-ca5848c5fd7008cfdcbe388db18ffcecdb272e4fddebe911f9651e217fad7997"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/RedFlix.cs3",
-        "status": 1,
-        "version": 7,
-        "name": "RedFlix",
-        "internalName": "RedFlix",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies, TV and anime from RedFlix (redflix.one) - TMDB catalog, 13 embed servers incl. Hindi",
-        "fileSize": 94322,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=redflix.one&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-d911d3986f1b10e93c251df970f252b180c4b03cc9b97a416d508051a6bb30f8"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/StoryReel.cs3",
-        "status": 1,
-        "version": 29,
-        "name": "StoryReel",
-        "internalName": "StoryReel",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Short-form vertical drama episodes from StoryReel - Hindi, English & multi-language shows, free and premium",
-        "fileSize": 106849,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "AsianDrama"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=storyreel.life&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-df6b318bced95bbae8e5502697c19b2b2249af0c696689d2d86bb756a019ecc7"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/StoryTV.cs3",
-        "status": 1,
-        "version": 10,
-        "name": "StoryTV",
-        "internalName": "StoryTV",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Short-form vertical drama episodes from Story TV (storytv.asia) - Hindi shows, all episodes including premium unlocked",
-        "fileSize": 68903,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "hi",
-        "tvTypes": [
-            "AsianDrama"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=storytv.asia&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-9bfc9f1e1553567dd821085163ee0558438f62997759b7a66866a193b5b93bf4"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/TgMusic.cs3",
-        "status": 1,
-        "version": 50,
-        "name": "TgMusic",
-        "internalName": "TgMusic",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Search music in several catalogues (JioSaavn, Deezer, Apple Music, SoundCloud, YouTube Music), then let your own Telegram bots download it. Sign in to Telegram once, add any number of bots, pick the catalogue and the bot, and the file the bot sends back is played.",
-        "fileSize": 315130,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Music",
-            "Others"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=telegram.org&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-7b498499063d6c5ac3c1d83479e88e7b24037b6fa4b994a945ca0efbc23d37eb"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/TPlayLive.cs3",
-        "status": 1,
-        "version": 1,
-        "name": "TPlayLive",
-        "internalName": "TPlayLive",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Live TV from T Play Ultimate — 2500+ bundled channels (Entertainment, Movies, News, Sports, Music, Kids, Religious and more) plus live iptv-org playlists (Bangla, Hindi, movies, sports, kids, music). Direct HLS, grouped and searchable.",
-        "fileSize": 61806,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Live"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=iptv-org.github.io&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-4cf187a8d5ac3568fd4b9fe18fa03d545b7387051bdaa4cb240e79abffbdeafb"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/UnityStream.cs3",
-        "status": 1,
-        "version": 6,
-        "name": "UnityStream",
-        "internalName": "UnityStream",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Unity Stream - browse TMDB movies and series, choose which extensions it searches and in which order; the title and episode are matched in each, and all found streams are brought together here, best quality first",
-        "fileSize": 205120,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=themoviedb.org&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-c3f98aeb1d03e68b70aa531d07e3269e52d15983e874e8025d545d911786651e"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Vedu.cs3",
-        "status": 1,
-        "version": 10,
-        "name": "Vedu",
-        "internalName": "Vedu",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies, TV and anime (TMDB catalog) using part of the Vedu app's sources: Orbit servers (VidRock, Vidnest, VidKing, VidLink, VidUp, Videasy, 111Movies, 2Embed, Peachify, Cinezo, Vidlove, Vidsuper), Nova (Bingr) servers and anime adapters, MovieBox, Flixer, VidFast, VidSrc, NetMirror, 9Anime, AnimePahe, Dramika, plus MovieBox ShortTV and ReelShort (free episodes) short dramas. Not included: Bollywood (Pikashow), YouTube and AnimePahe's FlixCloud server",
-        "fileSize": 265555,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime",
-            "AnimeMovie",
-            "AsianDrama"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=moviesbox.net.co&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-f312ba5a56165521d923175b0606cc2fb9eaba491417f0e44e4314132f3f1f98"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Arc018.cs3",
-        "status": 1,
-        "version": 3,
-        "name": "Arc018",
-        "internalName": "Arc018",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies and TV series from ARC018 (arc018.stream) - HD streams from Vidmoly",
-        "fileSize": 72206,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=arc018.stream&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-fd24e911c0d8d39147988c12da5912b3312dbfc3776a5506446d1a0396db75d5"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/M4uHD.cs3",
-        "status": 1,
-        "version": 3,
-        "name": "M4uHD",
-        "internalName": "M4uHD",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies and TV series from M4uHD (m4uhd.vip) - HD streams from the site's own player",
-        "fileSize": 99028,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=m4uhd.vip&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-1d53a375486719f69a85e09d15f1b4fa5808b13579aa74d522fa12a57334dfc7"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MovieBoxWeb.cs3",
-        "status": 1,
-        "version": 2,
-        "name": "MovieBoxWeb",
-        "internalName": "MovieBoxWeb",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies, TV shows, anime and short dramas from MovieBox (moviebox.ac) - direct 360p to 1080p streams with subtitles. Blocked by some internet providers, which then needs a VPN",
-        "fileSize": 68075,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime",
-            "AsianDrama"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=moviebox.ac&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-9370092f7e7d193106b74a3ef388d1aab325865049ef4e6c183ebe0945441261"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/HiStream.cs3",
-        "status": 1,
-        "version": 3,
-        "name": "HiStream",
-        "internalName": "HiStream",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies, TV and anime from HiStream - its own players plus the other servers in its list",
-        "fileSize": 136152,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=histream.dpdns.org&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-afdb9f5ad074de584c299bbd0f08b53da28a1fd746c743dc4b90409c1fbb874a"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/VylaTube.cs3",
-        "status": 1,
-        "version": 3,
-        "name": "VylaTube",
-        "internalName": "VylaTube",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies and TV from VylaTube with the servers in its list",
-        "fileSize": 125766,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=yt.vyla.cc&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-078a9fbc1e980111f23215a203e671bd2b15fc327ec408f85963bace8888b497"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Omoiko.cs3",
-        "status": 1,
-        "version": 3,
-        "name": "Omoiko",
-        "internalName": "Omoiko",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Anime from Omoiko with subs, hard subs and dubs in up to 1080p",
-        "fileSize": 105358,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Anime",
-            "AnimeMovie",
-            "OVA"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=omoiko.com&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-92135a85ce3f9edeb4afb689105e7f9301828596dd8aeb457d8001ac9d56a01e"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/TungTube.cs3",
-        "status": 1,
-        "version": 2,
-        "name": "TungTube",
-        "internalName": "TungTube",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies, TV shows and anime from TungTube (media.tung.download) - plays the site's own ready-made streams",
-        "fileSize": 127332,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=media.tung.download&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-c4eab6f063db81d4674f2d6c25f079bbca248af078a4664646dfd944f4cc64e4"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/VyseTV.cs3",
-        "status": 1,
-        "version": 2,
-        "name": "VyseTV",
-        "internalName": "VyseTV",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies, TV shows and anime from VyseTV's servers - up to 4K, anime in sub and dub",
-        "fileSize": 147852,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime",
-            "AnimeMovie"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=themoviedb.org&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-ac93905d23d2ae927867fd316d97d33cd24643ee2ccdf8462c9b7a33278164c3"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/DramaMango.cs3",
-        "status": 1,
-        "version": 1,
-        "name": "DramaMango",
-        "internalName": "DramaMango",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Short dramas from DramaMango (dramamango.com) - full catalogue by trope, search, every episode free",
-        "fileSize": 88570,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "AsianDrama"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=dramamango.com&sz=128",
-        "apiVersion": 1,
-        "fileHash": "sha256-720d4378f5594401c1f7b2ab5e72dbac31c2a659fcef01bb93792a273eeda6bc"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/ApexMovies.cs3",
-        "status": 1,
-        "version": 1,
-        "name": "ApexMovies",
-        "internalName": "ApexMovies",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies and TV shows from ApexMovies (apexmovies.net) - latest releases, genres and search",
-        "fileSize": 119771,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=apexmovies.net&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-ae6fb81112af3a31e9c53ee3a3b4b1b073bcd28bbb6dd2af5cb0f59a5f99f892"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Bingeflix.cs3",
-        "status": 1,
-        "version": 1,
-        "name": "Bingeflix",
-        "internalName": "Bingeflix",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies, TV shows and anime from Bingeflix (bingeflix.tv) - trending, Netflix, Prime Video and Disney+ rows",
-        "fileSize": 120588,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime"
-        ],
-        "iconUrl": "https://www.google.com/s2/favicons?domain=bingeflix.tv&sz=%size%",
-        "apiVersion": 1,
-        "fileHash": "sha256-87be9ca62abc8922366b0ecac7768a142d3ad0a8011bd011c05fbc5886379a0d"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Bingr.cs3",
-        "status": 1,
-        "version": 1,
-        "name": "Bingr",
-        "internalName": "Bingr",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies, TV shows and anime from bingr.st - multi-server HLS and MP4 streams with subtitles",
-        "fileSize": 116509,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries",
-            "Anime"
-        ],
-        "iconUrl": "https://bingr.st/favicon.ico",
-        "apiVersion": 1,
-        "fileHash": "sha256-fa9ea5073a4d282c231e8fd85a18b48f44ab38e118a2905b4e30e88306b222f6"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Koddo.cs3",
-        "status": 1,
-        "version": 2,
-        "name": "Koddo",
-        "internalName": "Koddo",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Movies and TV shows from koddo.to - multi-server streams via VidSrc, VidLink, Peachify and more",
-        "fileSize": 101197,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Movie",
-            "TvSeries"
-        ],
-        "iconUrl": "https://koddo.to/favicon-v2.ico",
-        "apiVersion": 1,
-        "fileHash": "sha256-011bdaeb331a1a8827c8c236ad8835ce64c28929ba5974e0a8206be2d0e1cf40"
-    },
-    {
-        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/AnimoTV.cs3",
-        "status": 1,
-        "version": 1,
-        "name": "AnimoTV",
-        "internalName": "AnimoTV",
-        "authors": [
-            "khalsatorrent-droid"
-        ],
-        "description": "Anime from animotv.to - multi-server with Sub, SoftSub and Dub support",
-        "fileSize": 116069,
-        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
-        "language": "en",
-        "tvTypes": [
-            "Anime",
-            "OVA"
-        ],
-        "iconUrl": "https://i0.wp.com/animotv.to/wp-content/uploads/2026/12/animotv-plus-icon-512-300x300.png",
-        "apiVersion": 1,
-        "fileHash": "sha256-bf443582d8bdba04cfab4a097b570c8e38ab3e4e4cb089c0efeefba943781d37"
-    }
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Atlantic.cs3",
+    "status": 1,
+    "version": 14,
+    "name": "Atlantic",
+    "internalName": "Atlantic",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Atlantic - films and series from TMDB, played through Atlantic's own source resolvers. Works out of the box; the resolver library is downloaded the first time something is played.",
+    "fileSize": 138236,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=atlantic.bz&sz=%size%",
+    "apiVersion": 1,
+    "fileHash": "sha256-3c831ed1c61414fd02e4addd4dbb2cbd0159e02fd47dcd821aea2386867cd332"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/CineTV.cs3",
+    "status": 1,
+    "version": 6,
+    "name": "CineTV",
+    "internalName": "CineTV",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies, TV shows, anime and Korean/Thai dramas from CineTV - full catalogue, search and every stream (including premium) ad-free and unlocked",
+    "fileSize": 90645,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "hi",
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=filmin.ajfysu.com&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-7e8234eef539b86111dbcbef1030a4b5f01d8ca45df319293bc3726d7d616407"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/ClownIPTVPlus.cs3",
+    "status": 1,
+    "version": 7,
+    "name": "ClownIPTVPlus",
+    "internalName": "ClownIPTVPlus",
+    "authors": [
+      "NivinCNC"
+    ],
+    "description": "Clown IPTV playlist with a country / region filter and an NSFW toggle (settings gear)",
+    "fileSize": 93642,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=sxcce.dpdns.org&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-42ecac237ddd11c233f683db38d4ce875b220737f63d97fcee87d2cc33fe4b67"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Cyneva.cs3",
+    "status": 1,
+    "version": 5,
+    "name": "Cyneva",
+    "internalName": "Cyneva",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies, TV shows and anime from Cyneva - TMDB catalogue, search, every HLS provider the site resolves, with subtitles",
+    "fileSize": 74489,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=cyneva.space&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-63367bc5a93eb9ca197ba3c437fd388edc334381c0550b4476eb36bdcb65e436"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Dashreels.cs3",
+    "status": 1,
+    "version": 22,
+    "name": "Dashreels",
+    "internalName": "Dashreels",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Short-form vertical drama episodes from Dashreels (dashtoon.ai) - Hindi & English shows, free and premium",
+    "fileSize": 94274,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "hi",
+    "tvTypes": [
+      "AsianDrama"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=dashreels.com&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-a03228507594b9fffde84dab3386274a4187dace6dae2fddb3b2deb6b943dbc0"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/HotPlot.cs3",
+    "status": 1,
+    "version": 6,
+    "name": "HotPlot",
+    "internalName": "HotPlot",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Short dramas from HotPlot - full catalogue, search, every episode unlocked (automatic anonymous account) and multi-language subtitles",
+    "fileSize": 76746,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "TvSeries"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=hotplot.ai&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-071f41a1e6098fe2d7c40cb68563f87711d6588cdf5011446fbb88235f4c642c"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Jhoomo.cs3",
+    "status": 1,
+    "version": 3,
+    "name": "Jhoomo",
+    "internalName": "Jhoomo",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "JioSaavn only: search songs, albums and artists, and play them at the bitrate you choose (settings gear)",
+    "fileSize": 94574,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Music",
+      "Others"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=jiosaavn.com&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-75ee73c4a1107bef4cd6bf4aca9cde85a766c00f77a7750564bf898ce88d2a28"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/KiligDrama.cs3",
+    "status": 1,
+    "version": 13,
+    "name": "KiligDrama",
+    "internalName": "KiligDrama",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Vertical short dramas from KiligDrama (kiligdrama.com) - ReelShort, DramaBox, ShortMax, GoodShort and more, free in HD",
+    "fileSize": 148557,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "AsianDrama"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=kiligdrama.com&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-c45993b79efa715b4dc8c867aa138069addc4899dd614053b3a979b6540a1611"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MovieNerds.cs3",
+    "status": 1,
+    "version": 13,
+    "name": "MovieNerds",
+    "internalName": "MovieNerds",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies and TV shows from movienerds.site - TMDB catalogue with HLS streams and subtitles",
+    "fileSize": 103030,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime"
+    ],
+    "iconUrl": "https://movienerds.site/favicon.ico",
+    "apiVersion": 1,
+    "fileHash": "sha256-9f644ebc4fd7d5dc2c7e8baed025f97fea0cb2e47cb9db9ed67f3afa2ddf2003"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MusicBox.cs3",
+    "status": 1,
+    "version": 86,
+    "name": "MusicBox",
+    "internalName": "MusicBox",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Music \u00e2\u20ac\u201c multi-provider (JioSaavn, Deezer, TIDAL, Qobuz, Amazon, Apple Music, SoundCloud, YouTube Music, Beatport, Jellyfin; Spotify, Melon, Genie and Bugs catalogues) with ZARZ signed-session playback and in-app authorization",
+    "fileSize": 320833,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Music",
+      "Others"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=jiosaavn.com&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-89e3230ffa7d9583c0e33292a268ffc3387c67e3cbd0c70bfe0cbef903ed729c"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/NartoDrama.cs3",
+    "status": 1,
+    "version": 11,
+    "name": "NartoDrama",
+    "internalName": "NartoDrama",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Short dramas, movies and anime from Narto Drama (narto-drama.com) - DramaBox, ReelShort, ShortMax and 50+ providers",
+    "fileSize": 148482,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "AsianDrama",
+      "TvSeries",
+      "Movie",
+      "Anime"
+    ],
+    "iconUrl": "https://narto-drama.com/favicon.ico",
+    "apiVersion": 1,
+    "fileHash": "sha256-cd19ed620a650e2e0b85329e7bb4b7ba0162930e9926936204defef5c48b1a78"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Pahenime.cs3",
+    "status": 1,
+    "version": 10,
+    "name": "Pahenime",
+    "internalName": "Pahenime",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Anime from Pahenime - catalogue, search, series details and every episode/quality, with the site's image-wrapped HLS decoded through a localhost proxy",
+    "fileSize": 120475,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Anime"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=pahenime.com&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-2a43ca7ad0d7ea85c3ea8e60e52821f9261c5d9eb564ee2643feaa8a8270599c"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/PopupBlocker.cs3",
+    "status": 1,
+    "version": 4,
+    "name": "PopupBlocker",
+    "internalName": "PopupBlocker",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Closes donation and ad popups opened by other extensions. Works right away with prebuilt words, and you can add your own in the settings. Cloudflare checks always stay open.",
+    "fileSize": 103048,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Others"
+    ],
+    "apiVersion": 1,
+    "fileHash": "sha256-0cdfc22772919d47e4801439290a0ee0f28a4e92ed4f3acf23d4f00216959ee1"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Ramenflix.cs3",
+    "status": 1,
+    "version": 7,
+    "name": "Ramenflix",
+    "internalName": "Ramenflix",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Anime from Ramenflix (ramenflix.com) - home rows, paged genres, search, series details and every sub/dub episode, with MegaPlay HLS streams and subtitles, plus a Cloudflare solver",
+    "fileSize": 126863,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Anime",
+      "NSFW"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=ramenflix.com&sz=%size%",
+    "apiVersion": 1,
+    "fileHash": "sha256-ca5848c5fd7008cfdcbe388db18ffcecdb272e4fddebe911f9651e217fad7997"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/RedFlix.cs3",
+    "status": 1,
+    "version": 7,
+    "name": "RedFlix",
+    "internalName": "RedFlix",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies, TV and anime from RedFlix (redflix.one) - TMDB catalog, 13 embed servers incl. Hindi",
+    "fileSize": 94322,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=redflix.one&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-d911d3986f1b10e93c251df970f252b180c4b03cc9b97a416d508051a6bb30f8"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/StoryReel.cs3",
+    "status": 1,
+    "version": 29,
+    "name": "StoryReel",
+    "internalName": "StoryReel",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Short-form vertical drama episodes from StoryReel - Hindi, English & multi-language shows, free and premium",
+    "fileSize": 106849,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "AsianDrama"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=storyreel.life&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-df6b318bced95bbae8e5502697c19b2b2249af0c696689d2d86bb756a019ecc7"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/StoryTV.cs3",
+    "status": 1,
+    "version": 10,
+    "name": "StoryTV",
+    "internalName": "StoryTV",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Short-form vertical drama episodes from Story TV (storytv.asia) - Hindi shows, all episodes including premium unlocked",
+    "fileSize": 68903,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "hi",
+    "tvTypes": [
+      "AsianDrama"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=storytv.asia&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-9bfc9f1e1553567dd821085163ee0558438f62997759b7a66866a193b5b93bf4"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/TgMusic.cs3",
+    "status": 1,
+    "version": 50,
+    "name": "TgMusic",
+    "internalName": "TgMusic",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Search music in several catalogues (JioSaavn, Deezer, Apple Music, SoundCloud, YouTube Music), then let your own Telegram bots download it. Sign in to Telegram once, add any number of bots, pick the catalogue and the bot, and the file the bot sends back is played.",
+    "fileSize": 315130,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Music",
+      "Others"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=telegram.org&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-7b498499063d6c5ac3c1d83479e88e7b24037b6fa4b994a945ca0efbc23d37eb"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/TPlayLive.cs3",
+    "status": 1,
+    "version": 1,
+    "name": "TPlayLive",
+    "internalName": "TPlayLive",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Live TV from T Play Ultimate \u00e2\u20ac\u201d 2500+ bundled channels (Entertainment, Movies, News, Sports, Music, Kids, Religious and more) plus live iptv-org playlists (Bangla, Hindi, movies, sports, kids, music). Direct HLS, grouped and searchable.",
+    "fileSize": 61806,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Live"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=iptv-org.github.io&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-4cf187a8d5ac3568fd4b9fe18fa03d545b7387051bdaa4cb240e79abffbdeafb"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/UnityStream.cs3",
+    "status": 1,
+    "version": 6,
+    "name": "UnityStream",
+    "internalName": "UnityStream",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Unity Stream - browse TMDB movies and series, choose which extensions it searches and in which order; the title and episode are matched in each, and all found streams are brought together here, best quality first",
+    "fileSize": 205120,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=themoviedb.org&sz=%size%",
+    "apiVersion": 1,
+    "fileHash": "sha256-c3f98aeb1d03e68b70aa531d07e3269e52d15983e874e8025d545d911786651e"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Vedu.cs3",
+    "status": 1,
+    "version": 10,
+    "name": "Vedu",
+    "internalName": "Vedu",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies, TV and anime (TMDB catalog) using part of the Vedu app's sources: Orbit servers (VidRock, Vidnest, VidKing, VidLink, VidUp, Videasy, 111Movies, 2Embed, Peachify, Cinezo, Vidlove, Vidsuper), Nova (Bingr) servers and anime adapters, MovieBox, Flixer, VidFast, VidSrc, NetMirror, 9Anime, AnimePahe, Dramika, plus MovieBox ShortTV and ReelShort (free episodes) short dramas. Not included: Bollywood (Pikashow), YouTube and AnimePahe's FlixCloud server",
+    "fileSize": 265555,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime",
+      "AnimeMovie",
+      "AsianDrama"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=moviesbox.net.co&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-f312ba5a56165521d923175b0606cc2fb9eaba491417f0e44e4314132f3f1f98"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Arc018.cs3",
+    "status": 1,
+    "version": 3,
+    "name": "Arc018",
+    "internalName": "Arc018",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies and TV series from ARC018 (arc018.stream) - HD streams from Vidmoly",
+    "fileSize": 72206,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=arc018.stream&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-fd24e911c0d8d39147988c12da5912b3312dbfc3776a5506446d1a0396db75d5"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/M4uHD.cs3",
+    "status": 1,
+    "version": 3,
+    "name": "M4uHD",
+    "internalName": "M4uHD",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies and TV series from M4uHD (m4uhd.vip) - HD streams from the site's own player",
+    "fileSize": 99028,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=m4uhd.vip&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-1d53a375486719f69a85e09d15f1b4fa5808b13579aa74d522fa12a57334dfc7"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/MovieBoxWeb.cs3",
+    "status": 1,
+    "version": 2,
+    "name": "MovieBoxWeb",
+    "internalName": "MovieBoxWeb",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies, TV shows, anime and short dramas from MovieBox (moviebox.ac) - direct 360p to 1080p streams with subtitles. Blocked by some internet providers, which then needs a VPN",
+    "fileSize": 68075,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime",
+      "AsianDrama"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=moviebox.ac&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-9370092f7e7d193106b74a3ef388d1aab325865049ef4e6c183ebe0945441261"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/HiStream.cs3",
+    "status": 1,
+    "version": 3,
+    "name": "HiStream",
+    "internalName": "HiStream",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies, TV and anime from HiStream - its own players plus the other servers in its list",
+    "fileSize": 136152,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=histream.dpdns.org&sz=%size%",
+    "apiVersion": 1,
+    "fileHash": "sha256-afdb9f5ad074de584c299bbd0f08b53da28a1fd746c743dc4b90409c1fbb874a"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/VylaTube.cs3",
+    "status": 1,
+    "version": 3,
+    "name": "VylaTube",
+    "internalName": "VylaTube",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies and TV from VylaTube with the servers in its list",
+    "fileSize": 125766,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=yt.vyla.cc&sz=%size%",
+    "apiVersion": 1,
+    "fileHash": "sha256-078a9fbc1e980111f23215a203e671bd2b15fc327ec408f85963bace8888b497"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Omoiko.cs3",
+    "status": 1,
+    "version": 3,
+    "name": "Omoiko",
+    "internalName": "Omoiko",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Anime from Omoiko with subs, hard subs and dubs in up to 1080p",
+    "fileSize": 105358,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Anime",
+      "AnimeMovie",
+      "OVA"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=omoiko.com&sz=%size%",
+    "apiVersion": 1,
+    "fileHash": "sha256-92135a85ce3f9edeb4afb689105e7f9301828596dd8aeb457d8001ac9d56a01e"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/TungTube.cs3",
+    "status": 1,
+    "version": 2,
+    "name": "TungTube",
+    "internalName": "TungTube",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies, TV shows and anime from TungTube (media.tung.download) - plays the site's own ready-made streams",
+    "fileSize": 127332,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=media.tung.download&sz=%size%",
+    "apiVersion": 1,
+    "fileHash": "sha256-c4eab6f063db81d4674f2d6c25f079bbca248af078a4664646dfd944f4cc64e4"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/VyseTV.cs3",
+    "status": 1,
+    "version": 2,
+    "name": "VyseTV",
+    "internalName": "VyseTV",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies, TV shows and anime from VyseTV's servers - up to 4K, anime in sub and dub",
+    "fileSize": 147852,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime",
+      "AnimeMovie"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=themoviedb.org&sz=%size%",
+    "apiVersion": 1,
+    "fileHash": "sha256-ac93905d23d2ae927867fd316d97d33cd24643ee2ccdf8462c9b7a33278164c3"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/DramaMango.cs3",
+    "status": 1,
+    "version": 1,
+    "name": "DramaMango",
+    "internalName": "DramaMango",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Short dramas from DramaMango (dramamango.com) - full catalogue by trope, search, every episode free",
+    "fileSize": 88570,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "AsianDrama"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=dramamango.com&sz=128",
+    "apiVersion": 1,
+    "fileHash": "sha256-720d4378f5594401c1f7b2ab5e72dbac31c2a659fcef01bb93792a273eeda6bc"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/ApexMovies.cs3",
+    "status": 1,
+    "version": 1,
+    "name": "ApexMovies",
+    "internalName": "ApexMovies",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies and TV shows from ApexMovies (apexmovies.net) - latest releases, genres and search",
+    "fileSize": 119771,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=apexmovies.net&sz=%size%",
+    "apiVersion": 1,
+    "fileHash": "sha256-ae6fb81112af3a31e9c53ee3a3b4b1b073bcd28bbb6dd2af5cb0f59a5f99f892"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Bingeflix.cs3",
+    "status": 1,
+    "version": 1,
+    "name": "Bingeflix",
+    "internalName": "Bingeflix",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies, TV shows and anime from Bingeflix (bingeflix.tv) - trending, Netflix, Prime Video and Disney+ rows",
+    "fileSize": 120588,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime"
+    ],
+    "iconUrl": "https://www.google.com/s2/favicons?domain=bingeflix.tv&sz=%size%",
+    "apiVersion": 1,
+    "fileHash": "sha256-87be9ca62abc8922366b0ecac7768a142d3ad0a8011bd011c05fbc5886379a0d"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Bingr.cs3",
+    "status": 1,
+    "version": 1,
+    "name": "Bingr",
+    "internalName": "Bingr",
+    "authors": [
+      "khalsatorrent-droid"
+    ],
+    "description": "Movies, TV shows and anime from bingr.st - multi-server HLS and MP4 streams with subtitles",
+    "fileSize": 116509,
+    "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+    "language": "en",
+    "tvTypes": [
+      "Movie",
+      "TvSeries",
+      "Anime"
+    ],
+    "iconUrl": "https://bingr.st/favicon.ico",
+    "apiVersion": 1,
+    "fileHash": "sha256-fa9ea5073a4d282c231e8fd85a18b48f44ab38e118a2905b4e30e88306b222f6"
+  }
 ]

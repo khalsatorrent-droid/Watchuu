@@ -31,8 +31,8 @@ class KoddoProvider : MainAPI() {
         "browse/popular/1?kind=movie" to "Popular Movies",
         "browse/popular/1?kind=series" to "Popular Series",
         "browse/animation/1?anim=anime" to "Anime",
-        "browse/new/1?kind=movie" to "New Movies",
-        "browse/new/1?kind=series" to "New Series",
+        "browse/recent/1?kind=movie" to "New Movies",
+        "browse/recent/1?kind=series" to "New Series",
     )
 
     private companion object {
@@ -57,17 +57,21 @@ class KoddoProvider : MainAPI() {
         .build()
 
     private fun koddoGet(path: String): String {
-        val url = "https://koddo.to/$path"
+        val url = "http://koddo.to/$path"
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", UA)
             .header("Accept", "application/json")
-            .header("Host", "koddo.to")
             .build()
-        return client.newCall(request).execute().use { r ->
-            if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code} for $path")
-            r.body.string()
+        for (attempt in 1..4) {
+            val body = client.newCall(request).execute().use { r ->
+                if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code} for $path")
+                r.body.string()
+            }
+            if (!body.contains("webadmin/deny")) return body
+            if (attempt < 4) Thread.sleep(300L + (Math.random() * 500).toLong())
         }
+        throw IllegalStateException("ISP deny for $path")
     }
 
     private fun koddoJson(path: String): JSONObject = JSONObject(koddoGet(path))
@@ -79,19 +83,22 @@ class KoddoProvider : MainAPI() {
         val path = if (page > 1) basePath.replace("/1?", "/$page?") else basePath
         val items = runCatching {
             val root = koddoJson("v1/$path")
+            Log.d(TAG, "getMainPage $path: ${root.toString().take(200)}")
             parseCards(root)
-        }.getOrDefault(emptyList())
+        }.onFailure { Log.e(TAG, "getMainPage $path: ${it.message}") }.getOrDefault(emptyList())
         return newHomePageResponse(request.name, items, hasNext = items.isNotEmpty())
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
         val enc = URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20")
-        val root = runCatching { koddoJson("v1/search/$enc?lang=en") }.getOrNull() ?: return emptyList()
+        val root = runCatching { koddoJson("v1/search/$enc?lang=en") }
+            .onFailure { Log.e(TAG, "search $query: ${it.message}") }
+            .getOrNull() ?: return emptyList()
         return parseCards(root, key = "results")
     }
 
-    private fun parseCards(root: JSONObject, key: String = "results"): List<SearchResponse> {
-        val arr = root.optJSONArray(key) ?: return emptyList()
+    private fun parseCards(root: JSONObject, key: String = "items"): List<SearchResponse> {
+        val arr = root.optJSONArray(key) ?: root.optJSONArray("results") ?: return emptyList()
         val out = ArrayList<SearchResponse>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue

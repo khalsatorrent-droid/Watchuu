@@ -29,8 +29,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -255,23 +254,46 @@ object UnityAggregator {
         return tokens.any { tok -> ADULT_WORDS.any { kw -> tok == kw || (kw != "cam" && tok.startsWith(kw)) } }
     }
 
+    private fun autoOrder(wanted: Set<TvType>): Comparator<MainAPI> =
+        // extensions often list too few types, so the others are still asked, after the suited ones
+        compareByDescending<MainAPI> { api -> api.supportedTypes.any { it in wanted } }
+            .thenByDescending { (stats[it.name]?.lastSuccessAt ?: 0L) > 0L }
+            .thenBy { isLowGrade(it) }
+            .thenByDescending { stats[it.name]?.lastLinks ?: 0 }
+            .thenBy { it.name.lowercase() }
+
+    /** Every extension Unity Stream can search, in the automatic order; the settings screen lists these. */
+    fun searchableProviders(): List<MainAPI> {
+        val list: List<MainAPI> = APIHolder.apis.let { l -> l.withLock { l.toList() } }
+        return list
+            .filter { api ->
+                if (api.name.equals("Unity Stream", true) && api.mainUrl == "https://unity.stream") return@filter false
+                !isBlockedProvider(api)
+            }
+            .sortedWith(autoOrder(SUITED_TYPES))
+    }
+
+    /** The extensions to search for [data], in the order their turns are handed out. */
     private fun eligibleProviders(self: MainAPI, data: PlayData): List<MainAPI> {
         val list: List<MainAPI> = APIHolder.apis.let { l -> l.withLock { l.toList() } }
         val wanted = if (data.isSeries) SERIES_TYPES else MOVIE_TYPES
-        return list
+        val candidates = list
             .filter { api ->
                 if (api === self) return@filter false
                 if (api.name.equals(self.name, true) && api.mainUrl == self.mainUrl) return@filter false
                 !isBlockedProvider(api)
             }
-            .sortedWith(
-                // extensions often list too few types, so the others are still asked, after the suited ones
-                compareByDescending<MainAPI> { api -> api.supportedTypes.any { it in wanted } }
-                    .thenByDescending { (stats[it.name]?.lastSuccessAt ?: 0L) > 0L }
-                    .thenBy { isLowGrade(it) }
-                    .thenByDescending { stats[it.name]?.lastLinks ?: 0 }
-                    .thenBy { it.name.lowercase() }
-            )
+            .sortedWith(autoOrder(wanted))
+        val saved = UnityPrefs.searchOrder ?: return candidates
+        val off = UnityPrefs.searchOff
+        val picked = saved.filter { it !in off }.distinct()
+        // the user's own list and order, for the extensions that are still installed
+        val byName = LinkedHashMap<String, MainAPI>()
+        candidates.forEach { byName.putIfAbsent(it.name, it) }
+        val chosen = picked.mapNotNull { byName[it] }
+        // nothing picked, or none of the picked ones installed any more (another device, a fresh start): search all
+        if (chosen.isEmpty() && (picked.isEmpty() || picked.none { byName.containsKey(it) })) return candidates
+        return chosen
     }
 
     // ------------------------------------------------------------------ entry point
@@ -290,7 +312,7 @@ object UnityAggregator {
         }
         val providers = eligibleProviders(self, data)
         if (providers.isEmpty()) {
-            Log.d(TAG, "no eligible extensions installed")
+            Log.d(TAG, "no extension selected or installed")
             return false
         }
 
@@ -353,11 +375,17 @@ object UnityAggregator {
                 }
             }
 
-            val sem = Semaphore(UnityPrefs.parallel)
-            val jobs = providers.map { api ->
+            // One turn each, in the list's order: the first extensions are asked first and as one
+            // finishes the next in the list takes its place. (A channel hands the names out in order;
+            // separate launches would race for the first turns.)
+            val workers = minOf(UnityPrefs.parallel, providers.size).coerceAtLeast(1)
+            val queue = Channel<MainAPI>(Channel.UNLIMITED)
+            providers.forEach { queue.trySend(it) }
+            queue.close()
+            val jobs = List(workers) {
                 scope.launch {
-                    sem.withPermit {
-                        if (closed.get()) return@withPermit
+                    for (api in queue) {
+                        if (closed.get()) break
                         var finished = false
                         val got = AtomicInteger(0)
                         val timeout = if (isLowGrade(api)) LOW_GRADE_TIMEOUT_MS else PROVIDER_TIMEOUT_MS

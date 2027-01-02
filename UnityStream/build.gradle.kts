@@ -1,9 +1,9 @@
 // use an integer for version numbers
-version = 5
+version = 6
 
 cloudstream {
     language = "en"
-    description = "Unity Stream - browse TMDB movies and series, then watch through every other installed extension at once: it searches each extension, matches the title and episode, and brings all found streams together, best quality first"
+    description = "Unity Stream - browse TMDB movies and series, choose which extensions it searches and in which order; the title and episode are matched in each, and all found streams are brought together here, best quality first"
     authors = listOf("khalsatorrent-droid")
 
     status = 1

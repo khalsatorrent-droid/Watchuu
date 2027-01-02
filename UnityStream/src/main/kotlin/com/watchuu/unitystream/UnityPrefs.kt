@@ -2,6 +2,7 @@ package com.watchuu.unitystream
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONArray
 
 /** The user's choices, kept in the same preference file as the TMDB key. */
 object UnityPrefs {
@@ -24,6 +25,35 @@ object UnityPrefs {
         get() = (prefs?.getInt("parallel", DEFAULT_PARALLEL) ?: DEFAULT_PARALLEL).coerceIn(1, 32)
         set(v) {
             prefs?.edit()?.putInt("parallel", v)?.apply()
+        }
+
+    private fun names(raw: String?): List<String>? = raw?.let {
+        runCatching {
+            val a = JSONArray(it)
+            (0 until a.length()).map { i -> a.optString(i) }.filter { n -> n.isNotBlank() }
+        }.getOrNull()
+    }
+
+    /**
+     * The extensions Unity Stream searches, in the order the user put them in the settings: the ones
+     * at the top are asked first. null until the user changes the list, then every extension that can
+     * hold the title is asked. Names not in this list (newly installed ones) are not searched.
+     */
+    var searchOrder: List<String>?
+        get() = names(prefs?.getString("search_order", null))
+        set(v) {
+            val e = prefs?.edit() ?: return
+            if (v == null) e.remove("search_order") else e.putString("search_order", JSONArray(v).toString())
+            e.apply()
+        }
+
+    /** The ones in [searchOrder] that the user unticked. */
+    var searchOff: Set<String>
+        get() = names(prefs?.getString("search_off", null))?.toSet() ?: emptySet()
+        set(v) {
+            val e = prefs?.edit() ?: return
+            if (v.isEmpty()) e.remove("search_off") else e.putString("search_off", JSONArray(v.toList()).toString())
+            e.apply()
         }
 
     /** Close windows that other extensions open over a video. */

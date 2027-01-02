@@ -702,14 +702,14 @@
     {
         "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Koddo.cs3",
         "status": 1,
-        "version": 1,
+        "version": 2,
         "name": "Koddo",
         "internalName": "Koddo",
         "authors": [
             "khalsatorrent-droid"
         ],
         "description": "Movies and TV shows from koddo.to - multi-server streams via VidSrc, VidLink, Peachify and more",
-        "fileSize": 100759,
+        "fileSize": 101197,
         "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
         "language": "en",
         "tvTypes": [
@@ -718,6 +718,27 @@
         ],
         "iconUrl": "https://koddo.to/favicon-v2.ico",
         "apiVersion": 1,
-        "fileHash": "sha256-c0f3806814c61e396f447aa01cca4e06dd2ba5fd4a4c43b5893088333ea074fa"
+        "fileHash": "sha256-011bdaeb331a1a8827c8c236ad8835ce64c28929ba5974e0a8206be2d0e1cf40"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/AnimoTV.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "AnimoTV",
+        "internalName": "AnimoTV",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Anime from animotv.to - multi-server with Sub, SoftSub and Dub support",
+        "fileSize": 116069,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Anime",
+            "OVA"
+        ],
+        "iconUrl": "https://i0.wp.com/animotv.to/wp-content/uploads/2026/12/animotv-plus-icon-512-300x300.png",
+        "apiVersion": 1,
+        "fileHash": "sha256-bf443582d8bdba04cfab4a097b570c8e38ab3e4e4cb089c0efeefba943781d37"
     }
 ]

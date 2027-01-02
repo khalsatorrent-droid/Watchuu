@@ -55,7 +55,7 @@ https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/main/repo.json
 |:-:|---|:-:|
 | 🎬 | Movies | 20 |
 | 📺 | TV series | 21 |
-| 🎌 | Anime | 16 |
+| 🎌 | Anime | 17 |
 | 🎞️ | Short and Asian dramas | 7 |
 | 🎵 | Music | 3 |
 | 📡 | Live TV | 2 |

@@ -676,5 +676,27 @@
         "iconUrl": "https://www.google.com/s2/favicons?domain=bingeflix.tv&sz=%size%",
         "apiVersion": 1,
         "fileHash": "sha256-87be9ca62abc8922366b0ecac7768a142d3ad0a8011bd011c05fbc5886379a0d"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Bingr.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "Bingr",
+        "internalName": "Bingr",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies, TV shows and anime from bingr.st - multi-server HLS and MP4 streams with subtitles",
+        "fileSize": 116509,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime"
+        ],
+        "iconUrl": "https://bingr.st/favicon.ico",
+        "apiVersion": 1,
+        "fileHash": "sha256-fa9ea5073a4d282c231e8fd85a18b48f44ab38e118a2905b4e30e88306b222f6"
     }
 ]

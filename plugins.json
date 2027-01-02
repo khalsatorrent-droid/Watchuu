@@ -698,5 +698,26 @@
         "iconUrl": "https://bingr.st/favicon.ico",
         "apiVersion": 1,
         "fileHash": "sha256-fa9ea5073a4d282c231e8fd85a18b48f44ab38e118a2905b4e30e88306b222f6"
+    },
+    {
+        "url": "https://raw.githubusercontent.com/khalsatorrent-droid/Watchuu/builds/Koddo.cs3",
+        "status": 1,
+        "version": 1,
+        "name": "Koddo",
+        "internalName": "Koddo",
+        "authors": [
+            "khalsatorrent-droid"
+        ],
+        "description": "Movies and TV shows from koddo.to - multi-server streams via VidSrc, VidLink, Peachify and more",
+        "fileSize": 100759,
+        "repositoryUrl": "https://github.com/khalsatorrent-droid/Watchuu",
+        "language": "en",
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "iconUrl": "https://koddo.to/favicon-v2.ico",
+        "apiVersion": 1,
+        "fileHash": "sha256-c0f3806814c61e396f447aa01cca4e06dd2ba5fd4a4c43b5893088333ea074fa"
     }
 ]
